@@ -1,0 +1,24 @@
+[
+  {
+    "name": "Load record",
+    "required": [
+      "id"
+    ],
+    "inputs": {
+      "id": 317
+    },
+    "aliases": {}
+  },
+  {
+    "name": "Sync customer",
+    "required": [
+      "email"
+    ],
+    "inputs": {
+      "contact_email": "customer@example.test"
+    },
+    "aliases": {
+      "email": "contact_email"
+    }
+  }
+]
