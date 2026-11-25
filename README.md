@@ -39,10 +39,26 @@ Rename contact_email to email in the failed step and rerun it. The missing-field
 
 ## Roadmap
 
-The repository currently contains the standalone preview. Planned milestones follow in implementation order.
+All three milestones are implemented:
 
-- [ ] **Trace import** — Read exported workflow runs and redact sensitive inputs.
-- [ ] **Evidence-based diagnosis** — Compare failed runs with a successful baseline and rank likely causes.
-- [ ] **Repair verification** — Replay a proposed mapping against a regression fixture.
+- [x] **Trace import** — Read exported workflow runs and redact sensitive inputs.
+- [x] **Evidence-based diagnosis** — Compare failed runs with a successful baseline and rank likely causes.
+- [x] **Repair verification** — Replay a proposed mapping against a regression fixture.
+
+The standalone preview remains available via `python demo/run.py`.
+
+## CLI
+
+PlumbDoctor ships a small command-line interface backed by the standard library.
+
+```sh
+python -m plumbdoctor import demo/fixture.json
+python -m plumbdoctor diagnose demo/fixture.json
+python -m plumbdoctor verify demo/fixture.json --map 'contact_email=email'
+```
+
+- `import` prints the redacted trace (or writes it with `--out PATH`).
+- `diagnose` prints a text failure report, or JSON with `--format json`.
+- `verify` replays `--map SOURCE=TARGET` pairs and checks regressions.
 
 Built by [Plumbnote](https://plumbnote.com).
