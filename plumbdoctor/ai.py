@@ -65,6 +65,31 @@ def _select_provider(directory):
     return name, providers[name]
 
 
+def _select_transport_provider(config):
+    """Return (selected_provider_id, enabled_transport_ids), filtering
+    enabled provider ids to ids in ``_TRANSPORT_IDS``.  Returns
+    ``(None, [])`` when no enabled transport provider remains.  A key
+    pasted as a provider name is never returned because it is not a
+    transport id.
+    """
+    providers = config.get("providers") if isinstance(config, dict) else None
+    if not isinstance(providers, dict):
+        return None, []
+    enabled = [
+        name
+        for name, settings in providers.items()
+        if name in _TRANSPORT_IDS
+        and isinstance(settings, dict)
+        and settings.get("enabled") is True
+    ]
+    if not enabled:
+        return None, []
+    defaults = config.get("defaults") if isinstance(config, dict) else None
+    preferred = defaults.get("plumbdoctor") if isinstance(defaults, dict) else None
+    name = preferred if preferred in enabled else enabled[0]
+    return name, enabled
+
+
 def _keyring_get(provider_id):
     try:
         import keyring
