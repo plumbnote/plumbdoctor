@@ -62,3 +62,22 @@ python -m plumbdoctor verify demo/fixture.json --map 'contact_email=email'
 - `verify` replays `--map SOURCE=TARGET` pairs and checks regressions.
 
 Built by [Plumbnote](https://plumbnote.com).
+
+## Desktop app
+
+PlumbDoctor includes a native Qt 6 desktop app built with `PySide6-Essentials` (no web view or local server).
+
+```sh
+pip install -e ".[gui]"
+plumbdoctor-gui
+```
+
+Or launch it as a module:
+
+```sh
+python -m plumbdoctor.gui.app
+```
+
+- **Trace** — Open or drag-and-drop `.json` and `.jsonl` files, switch runs in multi-run documents, inspect the execution timeline with the first broken handoff highlighted, and preview redacted inputs (secrets stay hidden until **Show secrets** is enabled).
+- **Evidence** — Compare failed step inputs against a baseline run, review ranked candidate mappings, and optionally run the configured AI hook.
+- **Repair** — Apply a candidate mapping on a copy, replay against regression fixtures for a `Pass` / `Fail` check, and export JSON or Markdown reports.

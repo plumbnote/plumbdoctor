@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "plumbdoctor"
+version = "1.0.0"
+description = "Failure diagnosis for automation workflows."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Plumbnote" }]
+dependencies = []
+
+[project.optional-dependencies]
+gui = ["PySide6-Essentials>=6.7"]
+ai = ["keyring>=24"]
+dev = ["pytest>=8", "pytest-qt>=4.4", "pyinstaller>=6"]
+
+[project.scripts]
+plumbdoctor = "plumbdoctor.cli:main"
+
+[project.gui-scripts]
+plumbdoctor-gui = "plumbdoctor.gui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["plumbdoctor*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
