@@ -122,6 +122,11 @@ class RepairPage(QWidget):
         self._export_md_btn.clicked.connect(self._export_markdown_dialog)
         export_row.addWidget(self._export_md_btn)
 
+        self._export_html_btn = QPushButton("Export HTML")
+        self._export_html_btn.setObjectName("export-html")
+        self._export_html_btn.clicked.connect(self._export_html_dialog)
+        export_row.addWidget(self._export_html_btn)
+
         layout.addLayout(export_row)
 
     @staticmethod
@@ -291,6 +296,16 @@ class RepairPage(QWidget):
             "Export Markdown report",
             "plumbdoctor-report.md",
             "Markdown (*.md *.markdown)",
+        )
+        if path:
+            self.export_report(path)
+
+    def _export_html_dialog(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export HTML report",
+            "plumbdoctor-report.html",
+            "HTML (*.html *.htm)",
         )
         if path:
             self.export_report(path)

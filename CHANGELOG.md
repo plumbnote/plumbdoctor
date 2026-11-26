@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- Live reload when PlumbCenter updates `~/.plumbnote/providers.json`.
+- Theme sync from `~/.plumbnote/settings.json` (`dark`, `light`, or `system`).
+- Command palette on Ctrl+K.
+- Window size and splitter positions persist in QSettings.
+- Diagnostic reports export as HTML in addition to JSON and Markdown.
+- Tag workflow builds the Windows executables. Pull requests still run tests only.
+
 ## 1.0.0
 
 - Desktop app: native Qt 6 window with Trace, Evidence, and Repair pages.

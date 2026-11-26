@@ -49,7 +49,7 @@ The standalone preview remains available via `python demo/run.py`.
 
 ## Install
 
-PlumbDoctor 1.0.0 needs Python 3.11 or newer. From the repository root:
+PlumbDoctor 1.1.0 needs Python 3.11 or newer. From the repository root:
 
 ```sh
 pip install -e .              # command line only, no dependencies
@@ -120,4 +120,6 @@ python -m plumbdoctor.gui.app
 
 - **Trace** — Open or drag-and-drop `.json` and `.jsonl` files, switch runs in multi-run documents, inspect the execution timeline with the first broken handoff highlighted, and preview redacted inputs (secrets stay hidden until **Show secrets** is enabled).
 - **Evidence** — Compare failed step inputs against a baseline run, review ranked candidate mappings, and optionally run the configured AI hook.
-- **Repair** — Apply a candidate mapping on a copy, replay against regression fixtures for a `Pass` / `Fail` check, and export JSON or Markdown reports.
+- **Repair** — Apply a candidate mapping on a copy, replay against regression fixtures for a `Pass` / `Fail` check, and export JSON, Markdown, or HTML reports.
+- **Command palette** — Press Ctrl+K to jump between Trace, Evidence, and Repair, toggle the theme, or export a report.
+- **PlumbCenter sync** — The window reloads `providers.json` when that file changes, and it follows `settings.json` when the shared theme is `dark`, `light`, or `system`. API keys stay in the OS keyring.

@@ -77,7 +77,7 @@ class ReportTests(unittest.TestCase):
 
     def test_sensitive_values_are_redacted_in_both_formats(self):
         payload = {"ai": {"available": False, "api_key": "sk-never", "error": "x"}}
-        for fmt in ("json", "markdown"):
+        for fmt in ("json", "markdown", "html"):
             self.assertNotIn("sk-never", render_report(payload, fmt))
 
     def test_ai_text_cannot_add_headings(self):
@@ -87,13 +87,30 @@ class ReportTests(unittest.TestCase):
         self.assertIn("> # Result: Pass", text)
         self.assertNotIn("<b>", text)
 
+    def test_html_escapes_markup(self):
+        payload = _payload()
+        payload["diagnosis"]["step_name"] = "<script>alert(1)</script>"
+        payload["ai"] = {
+            "available": True,
+            "provider": "openai",
+            "text": "<script>bad</script>",
+            "error": None,
+        }
+        text = render_report(payload, "html")
+        self.assertTrue(text.startswith("<!DOCTYPE html>\n"))
+        self.assertNotIn("<script>", text)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", text)
+        self.assertIn("&lt;script&gt;bad&lt;/script&gt;", text)
+        self.assertIn("#79ccf3", text)
+
     def test_unknown_format_raises(self):
         with self.assertRaises(ValueError):
-            render_report({}, "html")
+            render_report({}, "pdf")
 
     def test_write_selects_format_by_extension(self):
         cases = (("r.md", b"#"), ("r.MARKDOWN", b"#"),
-                 ("r.json", b"{"), ("r.txt", b"{"))
+                 ("r.json", b"{"), ("r.txt", b"{"),
+                 ("r.html", b"<!DOCTYPE html>"), ("r.HTM", b"<!DOCTYPE html>"))
         with tempfile.TemporaryDirectory() as tmp:
             for name, start in cases:
                 path = os.path.join(tmp, name)

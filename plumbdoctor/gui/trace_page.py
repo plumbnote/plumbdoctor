@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -106,10 +107,13 @@ class TracePage(QWidget):
 
         layout.addLayout(toolbar)
 
-        mid = QHBoxLayout()
-        mid.setSpacing(16)
+        self.trace_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.trace_splitter.setObjectName("trace-splitter")
+        self.trace_splitter.setChildrenCollapsible(False)
 
-        timeline_box = QVBoxLayout()
+        timeline_wrap = QWidget()
+        timeline_box = QVBoxLayout(timeline_wrap)
+        timeline_box.setContentsMargins(0, 0, 0, 0)
         timeline_box.addWidget(self._section_label("Execution timeline"))
         self._timeline_scroll = QScrollArea()
         self._timeline_scroll.setWidgetResizable(True)
@@ -120,9 +124,10 @@ class TracePage(QWidget):
         self._timeline_layout.addStretch()
         self._timeline_scroll.setWidget(self._timeline_host)
         timeline_box.addWidget(self._timeline_scroll, 1)
-        mid.addLayout(timeline_box, 1)
 
-        inspector_box = QVBoxLayout()
+        inspector_wrap = QWidget()
+        inspector_box = QVBoxLayout(inspector_wrap)
+        inspector_box.setContentsMargins(0, 0, 0, 0)
         inspector_header = QHBoxLayout()
         inspector_header.addWidget(self._section_label("Inspector"))
         inspector_header.addStretch()
@@ -141,9 +146,10 @@ class TracePage(QWidget):
         self._inspector_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self._inspector_scroll.setWidget(self._inspector_host)
         inspector_box.addWidget(self._inspector_scroll, 1)
-        mid.addLayout(inspector_box, 1)
 
-        layout.addLayout(mid, 1)
+        self.trace_splitter.addWidget(timeline_wrap)
+        self.trace_splitter.addWidget(inspector_wrap)
+        layout.addWidget(self.trace_splitter, 1)
 
         self._status = QLabel("")
         self._status.setObjectName("trace-status")

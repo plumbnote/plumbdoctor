@@ -2,28 +2,42 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QMainWindow,
     QPushButton,
+    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from plumbdoctor.gui.command_palette import CommandEntry, CommandPaletteDialog
 from plumbdoctor.gui.evidence_page import EvidencePage
 from plumbdoctor.gui.repair_page import RepairPage
+from plumbdoctor.gui.sync_watcher import PlumbnoteSyncWatcher
 from plumbdoctor.gui.theme import (
     SETTINGS_APP,
     SETTINGS_ORG,
     THEME_KEY,
     build_stylesheet,
+    concrete_theme,
 )
 from plumbdoctor.gui.trace_page import TracePage
+from plumbdoctor.providers import (
+    default_settings_path,
+    format_provider_status,
+    load_theme_preference,
+)
 
 
 class MainWindow(QMainWindow):
@@ -33,16 +47,30 @@ class MainWindow(QMainWindow):
         self,
         settings: QSettings | None = None,
         parent: QWidget | None = None,
+        providers_path: str | Path | None = None,
+        settings_path: str | Path | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("PlumbDoctor")
         self.resize(1100, 720)
 
         self._settings = settings or QSettings(SETTINGS_ORG, SETTINGS_APP)
-        theme = self._settings.value(THEME_KEY, "dark")
-        if theme not in ("dark", "light"):
-            theme = "dark"
-        self._theme = theme
+        self._settings_path = (
+            Path(settings_path)
+            if settings_path is not None
+            else default_settings_path()
+        )
+        self._providers_path = (
+            Path(providers_path)
+            if providers_path is not None
+            else self._settings_path.parent / "providers.json"
+        )
+        stored = self._settings.value(THEME_KEY, "dark")
+        if stored not in ("dark", "light"):
+            stored = "dark"
+        shared = load_theme_preference(self._settings_path)
+        self._theme_preference = shared if shared is not None else stored
+        self._theme = concrete_theme(self._theme_preference, fallback=stored)
 
         self._raw_envelope: dict | None = None
         self._redacted_envelope: dict | None = None
@@ -58,7 +86,8 @@ class MainWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(200)
+        sidebar.setMinimumWidth(160)
+        sidebar.setMaximumWidth(320)
         side_layout = QVBoxLayout(sidebar)
         side_layout.setContentsMargins(12, 16, 12, 16)
         side_layout.setSpacing(8)
@@ -87,13 +116,16 @@ class MainWindow(QMainWindow):
 
         side_layout.addStretch()
 
+        self._provider_label = QLabel("Not configured")
+        self._provider_label.setObjectName("provider-status")
+        self._provider_label.setWordWrap(True)
+        side_layout.addWidget(self._provider_label)
+
         self._theme_toggle = QPushButton()
         self._theme_toggle.setObjectName("theme-toggle")
         self._update_theme_toggle_label()
         self._theme_toggle.clicked.connect(self._toggle_theme)
         side_layout.addWidget(self._theme_toggle)
-
-        root.addWidget(sidebar)
 
         self._stack = QStackedWidget()
         self.trace_page = TracePage(self)
@@ -102,11 +134,16 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(self.trace_page)
         self._stack.addWidget(self.evidence_page)
         self._stack.addWidget(self.repair_page)
-        root.addWidget(self._stack, 1)
+        self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.main_splitter.setObjectName("main-splitter")
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.addWidget(sidebar)
+        self.main_splitter.addWidget(self._stack)
+        root.addWidget(self.main_splitter, 1)
 
-        self._btn_trace.clicked.connect(lambda: self._stack.setCurrentIndex(0))
-        self._btn_evidence.clicked.connect(lambda: self._stack.setCurrentIndex(1))
-        self._btn_repair.clicked.connect(lambda: self._stack.setCurrentIndex(2))
+        self._btn_trace.clicked.connect(lambda: self.show_page(0))
+        self._btn_evidence.clicked.connect(lambda: self.show_page(1))
+        self._btn_repair.clicked.connect(lambda: self.show_page(2))
 
         self.trace_page.trace_changed.connect(self._on_trace_changed)
         self.evidence_page.baseline_changed.connect(self._on_baseline_changed)
@@ -116,6 +153,24 @@ class MainWindow(QMainWindow):
         self.evidence_page.ai_result_changed.connect(
             self.repair_page.set_ai_result
         )
+
+        self._palette_action = QAction("Command Palette", self)
+        self._palette_action.setObjectName("command-palette-action")
+        self._palette_action.setShortcut(QKeySequence("Ctrl+K"))
+        self._palette_action.triggered.connect(self.open_command_palette)
+        self.addAction(self._palette_action)
+
+        self._watcher = PlumbnoteSyncWatcher(
+            self._providers_path,
+            self._settings_path,
+            parent=self,
+        )
+        self._watcher.providersUpdated.connect(self._on_providers_updated)
+        self._watcher.themeUpdated.connect(self._on_shared_theme)
+        self._watcher.refresh_now()
+        self._apply_stylesheet()
+        self._geometry_restored = False
+        self._restore_geometry()
 
     def _on_trace_changed(
         self,
@@ -164,17 +219,160 @@ class MainWindow(QMainWindow):
 
     def _toggle_theme(self) -> None:
         self._theme = "light" if self._theme == "dark" else "dark"
+        self._theme_preference = self._theme
         self._settings.setValue(THEME_KEY, self._theme)
+        self._apply_stylesheet()
+        self._update_theme_toggle_label()
+
+    def _apply_stylesheet(self) -> None:
         app = QApplication.instance()
         if app is not None:
             app.setStyleSheet(build_stylesheet(self._theme))
-        self._update_theme_toggle_label()
 
     def current_theme(self) -> str:
         return self._theme
 
+    def theme_preference(self) -> str:
+        return self._theme_preference
+
+    def show_page(self, index: int) -> None:
+        self._stack.setCurrentIndex(index)
+        button = (self._btn_trace, self._btn_evidence, self._btn_repair)[index]
+        button.setChecked(True)
+
     def load_file(self, path: str) -> None:
         """Load a trace file into the Trace page."""
-        self._stack.setCurrentIndex(0)
-        self._btn_trace.setChecked(True)
+        self.show_page(0)
         self.trace_page.load_file(path)
+
+    def _toggle_secrets(self) -> None:
+        box = self.trace_page.findChild(QCheckBox, "show-secrets")
+        if box is not None:
+            box.setChecked(not box.isChecked())
+
+    def command_entries(self) -> list[CommandEntry]:
+        return [
+            CommandEntry("nav.trace", "Go to Trace", "Navigate", "", lambda: self.show_page(0)),
+            CommandEntry("nav.evidence", "Go to Evidence", "Navigate", "", lambda: self.show_page(1)),
+            CommandEntry("nav.repair", "Go to Repair", "Navigate", "", lambda: self.show_page(2)),
+            CommandEntry(
+                "theme.toggle",
+                "Toggle dark or light theme",
+                "View",
+                "",
+                self._toggle_theme,
+            ),
+            CommandEntry("trace.open", "Open trace", "Trace", "", self.trace_page._open_file_dialog),
+            CommandEntry("trace.secrets", "Toggle show secrets", "Trace", "", self._toggle_secrets),
+            CommandEntry(
+                "evidence.baseline",
+                "Load baseline",
+                "Evidence",
+                "",
+                self.evidence_page._open_baseline_dialog,
+            ),
+            CommandEntry(
+                "report.json",
+                "Export JSON report",
+                "Report",
+                "",
+                self.repair_page._export_json_dialog,
+            ),
+            CommandEntry(
+                "report.markdown",
+                "Export Markdown report",
+                "Report",
+                "",
+                self.repair_page._export_markdown_dialog,
+            ),
+            CommandEntry(
+                "report.html",
+                "Export HTML report",
+                "Report",
+                "",
+                self.repair_page._export_html_dialog,
+            ),
+        ]
+
+    def create_command_palette(self) -> CommandPaletteDialog:
+        return CommandPaletteDialog(self.command_entries(), self)
+
+    def open_command_palette(self) -> None:
+        self.create_command_palette().exec()
+
+    def _on_providers_updated(self, summary: dict) -> None:
+        self._provider_label.setText(format_provider_status(summary))
+
+    def _on_shared_theme(self, preference: str) -> None:
+        self._theme_preference = preference
+        self._theme = concrete_theme(preference, fallback=self._theme)
+        self._settings.setValue(THEME_KEY, self._theme)
+        self._apply_stylesheet()
+        self._update_theme_toggle_label()
+
+    def _settings_int(self, key: str) -> int | None:
+        value = self._settings.value(key)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _apply_saved_sizes(self, key: str, splitter: QSplitter) -> None:
+        raw = self._settings.value(key)
+        if not raw:
+            return
+        parts: list[int] = []
+        for piece in str(raw).split(","):
+            piece = piece.strip()
+            if not piece:
+                continue
+            try:
+                parts.append(int(piece))
+            except ValueError:
+                return
+        if len(parts) == splitter.count() and all(part > 0 for part in parts):
+            splitter.setSizes(parts)
+
+    def _save_geometry(self) -> None:
+        self._settings.setValue("ui/windowGeometry", self.saveGeometry())
+        self._settings.setValue("ui/windowWidth", self.width())
+        self._settings.setValue("ui/windowHeight", self.height())
+        self._settings.setValue("ui/mainSplitter", self.main_splitter.saveState())
+        self._settings.setValue("ui/traceSplitter", self.trace_page.trace_splitter.saveState())
+        self._settings.setValue(
+            "ui/mainSplitterSizes",
+            ",".join(str(size) for size in self.main_splitter.sizes()),
+        )
+        self._settings.setValue(
+            "ui/traceSplitterSizes",
+            ",".join(str(size) for size in self.trace_page.trace_splitter.sizes()),
+        )
+        self._settings.sync()
+
+    def _restore_geometry(self) -> None:
+        geometry = self._settings.value("ui/windowGeometry")
+        if geometry:
+            self.restoreGeometry(geometry)
+        width = self._settings_int("ui/windowWidth")
+        height = self._settings_int("ui/windowHeight")
+        if width and height:
+            self.resize(width, height)
+        main_state = self._settings.value("ui/mainSplitter")
+        if main_state:
+            self.main_splitter.restoreState(main_state)
+        trace_state = self._settings.value("ui/traceSplitter")
+        if trace_state:
+            self.trace_page.trace_splitter.restoreState(trace_state)
+        self._apply_saved_sizes("ui/mainSplitterSizes", self.main_splitter)
+        self._apply_saved_sizes("ui/traceSplitterSizes", self.trace_page.trace_splitter)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not self._geometry_restored:
+            self._geometry_restored = True
+            self._restore_geometry()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._save_geometry()
+        self._watcher.stop()
+        super().closeEvent(event)
