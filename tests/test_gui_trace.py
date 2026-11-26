@@ -153,7 +153,7 @@ def test_drag_and_drop_loads_json(trace_page, qt_app):
     mime.setUrls([QUrl.fromLocalFile(str(DEMO_FIXTURE))])
 
     enter_event = QDragEnterEvent(
-        QPointF(10, 10).toPoint(),
+        QPointF(10, 10),
         Qt.DropAction.CopyAction,
         mime,
         Qt.MouseButton.LeftButton,
