@@ -59,7 +59,32 @@ pip install -e ".[ai]"        # adds OS keyring access for the optional AI hook
 
 On Windows, `powershell -ExecutionPolicy Bypass -File packaging/build.ps1` builds the desktop app and CLI into `dist/plumbdoctor/`. It needs `pip install -e ".[gui,dev]"` first. Add `".[gui,dev,ai]"` to bundle keyring support.
 
-The AI hook is off until `%USERPROFILE%\.plumbnote\providers.json` (or `%PLUMBNOTE_HOME%\providers.json`) enables a provider and its API key is in the OS keyring under service `plumbnote`, username = provider id. Supported ids are `openai`, `groq`, `openrouter`, `ollama`, `z.ai`, and `zai`. Only the redacted diagnosis is sent.
+Install `".[ai]"` (or bundle it in the Windows build) so the desktop app can read API keys from the OS keyring. See **Provider config (PlumbCenter)** below.
+
+## Provider config (PlumbCenter)
+
+PlumbDoctor reads the same provider file as [PlumbCenter](https://plumbnote.com): **`~/.plumbnote/providers.json`** (Windows: `%USERPROFILE%\.plumbnote\providers.json`). Set the environment variable **`PLUMBNOTE_HOME`** to use a different directory; the file is always **`providers.json`** inside that folder.
+
+Never put API keys, bearer tokens, or other secrets in `providers.json`. For an enabled provider, set **`"secret": "keyring"`** and store the key in the **OS keyring** (service **`plumbnote`**, username = provider id). Supported provider ids: `openai`, `groq`, `openrouter`, `ollama`, `z.ai`, and `zai`. The AI hook sends only the redacted diagnosis.
+
+```json
+{
+  "version": 1,
+  "providers": {
+    "openai": {
+      "enabled": true,
+      "base_url": "https://api.openai.com/v1",
+      "default_model": "gpt-4o-mini",
+      "secret": "keyring"
+    }
+  },
+  "defaults": {
+    "plumbdoctor": "openai"
+  }
+}
+```
+
+If no provider is enabled or no key is in the keyring, the AI hook stays off.
 
 ## CLI
 
