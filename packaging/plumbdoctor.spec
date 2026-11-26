@@ -8,6 +8,7 @@ from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 ROOT = os.path.dirname(SPECPATH)
 sys.path.insert(0, ROOT)
+ICON = os.path.join(ROOT, "packaging", "plumbdoctor.ico")
 
 # Without this check PyInstaller only warns, and builds a GUI exe that cannot start.
 if not os.path.isfile(os.path.join(ROOT, "plumbdoctor", "gui", "app.py")):
@@ -71,6 +72,7 @@ gui_exe = EXE(
     name="plumbdoctor-gui",
     console=False,
     upx=False,
+    icon=ICON,
 )
 cli_exe = EXE(
     PYZ(cli.pure),
@@ -80,6 +82,7 @@ cli_exe = EXE(
     name="plumbdoctor",
     console=True,
     upx=False,
+    icon=ICON,
 )
 
 COLLECT(
