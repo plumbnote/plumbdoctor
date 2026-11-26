@@ -80,12 +80,15 @@ def _normalize_step(step):
     if not isinstance(step, dict):
         raise ValueError("step must be an object")
 
-    result = {
-        "name": step.get("name", ""),
-        "required": list(step.get("required", [])),
-        "inputs": dict(step.get("inputs", {})),
-        "aliases": dict(step.get("aliases", {})),
-    }
+    try:
+        result = {
+            "name": step.get("name", ""),
+            "required": list(step.get("required", [])),
+            "inputs": dict(step.get("inputs", {})),
+            "aliases": dict(step.get("aliases", {})),
+        }
+    except TypeError as e:
+        raise ValueError(f"invalid step field: {e}") from None
 
     if not isinstance(result["name"], str):
         raise ValueError("step name must be a string")
@@ -115,6 +118,8 @@ def _normalize_envelope(data):
     if isinstance(data, dict):
         if "steps" not in data:
             raise ValueError("trace object must have a 'steps' list")
+        if not isinstance(data["steps"], list):
+            raise ValueError("trace 'steps' must be a list")
         steps = [_normalize_step(s) for s in data["steps"]]
         result = dict(data)
         result["steps"] = steps
@@ -123,11 +128,53 @@ def _normalize_envelope(data):
     raise ValueError("trace must be a list of steps or an object with 'steps'")
 
 
+def _read_jsonl(f):
+    """Parse one JSON value per non-empty line, reporting the failing line."""
+    values = []
+    for number, line in enumerate(f, start=1):
+        if not line.strip():
+            continue
+        try:
+            values.append(json.loads(line))
+        except json.JSONDecodeError as e:
+            raise json.JSONDecodeError(
+                f"line {number}: {e.msg}", e.doc, e.pos
+            ) from None
+    return values
+
+
+def load_document(path):
+    """One file, many runs. Return a list of normalized envelopes.
+
+    ``.json`` accepts a step list, one envelope, or ``{"runs": [trace, ...]}``.
+    ``.jsonl`` accepts one JSON value per non-empty line. Each value is
+    normalized like load_trace. A file with no runs raises ValueError.
+    """
+    # utf-8-sig also accepts the byte order mark some Windows tools write.
+    with open(path, "r", encoding="utf-8-sig") as f:
+        if str(path).lower().endswith(".jsonl"):
+            values = _read_jsonl(f)
+        else:
+            data = json.load(f)
+            if isinstance(data, dict) and "runs" in data and "steps" not in data:
+                values = data["runs"]
+                if not isinstance(values, list):
+                    raise ValueError("trace 'runs' must be a list")
+            else:
+                values = [data]
+
+    if not values:
+        raise ValueError("trace file has no runs")
+
+    return [_normalize_envelope(value) for value in values]
+
+
 def load_trace(path):
-    """Read UTF-8 JSON from path and return a normalized envelope."""
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    return _normalize_envelope(data)
+    """Read a trace file and return one normalized envelope.
+
+    A file holding several runs yields the first one; see load_document.
+    """
+    return load_document(path)[0]
 
 
 def dump_trace(envelope):

@@ -47,6 +47,20 @@ All three milestones are implemented:
 
 The standalone preview remains available via `python demo/run.py`.
 
+## Install
+
+PlumbDoctor 1.0.0 needs Python 3.11 or newer. From the repository root:
+
+```sh
+pip install -e .              # command line only, no dependencies
+pip install -e ".[gui]"       # adds the desktop app
+pip install -e ".[ai]"        # adds OS keyring access for the optional AI hook
+```
+
+On Windows, `powershell -ExecutionPolicy Bypass -File packaging/build.ps1` builds the desktop app and CLI into `dist/plumbdoctor/`. It needs `pip install -e ".[gui,dev]"` first. Add `".[gui,dev,ai]"` to bundle keyring support.
+
+The AI hook is off until `%USERPROFILE%\.plumbnote\providers.json` (or `%PLUMBNOTE_HOME%\providers.json`) enables a provider and its API key is in the OS keyring under service `plumbnote`, username = provider id. Supported ids are `openai`, `groq`, `openrouter`, `ollama`, `z.ai`, and `zai`. Only the redacted diagnosis is sent.
+
 ## CLI
 
 PlumbDoctor ships a small command-line interface backed by the standard library.
@@ -60,6 +74,7 @@ python -m plumbdoctor verify demo/fixture.json --map 'contact_email=email'
 - `import` prints the redacted trace (or writes it with `--out PATH`).
 - `diagnose` prints a text failure report, or JSON with `--format json`.
 - `verify` replays `--map SOURCE=TARGET` pairs and checks regressions.
+- Trace files may be `.json` or `.jsonl`. For a file holding several runs, the CLI reads the first one.
 
 Built by [Plumbnote](https://plumbnote.com).
 
