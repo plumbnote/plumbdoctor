@@ -126,15 +126,16 @@ class MainWindow(QMainWindow):
     ) -> None:
         self._raw_envelope = raw_envelope
         self._redacted_envelope = redacted_envelope
-        self._diagnosis = diagnosis
         self._trace_path = trace_path
         self.evidence_page.set_context(
             raw_envelope, redacted_envelope, diagnosis, trace_path=trace_path
         )
+        effective_diagnosis = self.evidence_page.current_diagnosis() or diagnosis
+        self._diagnosis = effective_diagnosis
         self.repair_page.set_context(
             raw_envelope,
             redacted_envelope,
-            diagnosis,
+            effective_diagnosis,
             trace_path=trace_path,
             baseline_path=self._baseline_path,
         )

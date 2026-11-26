@@ -45,8 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     window = MainWindow(settings=settings)
     window.show()
 
-    app.exec()
-    return 0
+    return app.exec()
 
 
 if __name__ == "__main__":

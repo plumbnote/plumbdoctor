@@ -149,6 +149,10 @@ class EvidencePage(QWidget):
         label.setObjectName("section-title")
         return label
 
+    def current_diagnosis(self) -> dict | None:
+        """Return the active (baseline-aware when a baseline is loaded) diagnosis."""
+        return self._diagnosis
+
     def set_context(
         self,
         raw_envelope: dict | None,

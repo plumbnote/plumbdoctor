@@ -158,3 +158,76 @@ def test_export_json_and_markdown_reports(main_window, qt_app, tmp_path):
     md_text = md_out.read_text(encoding="utf-8")
     assert md_text.endswith("\n")
     assert len(md_text.strip()) > 0
+
+
+def test_repair_page_keeps_baseline_diagnosis_on_trace_reload(
+    main_window, qt_app, tmp_path
+):
+    baseline = [
+        {
+            "name": "Sync customer",
+            "required": ["email"],
+            "inputs": {"email": "customer@example.test"},
+            "aliases": {},
+        }
+    ]
+    baseline_path = tmp_path / "baseline.json"
+    baseline_path.write_text(json.dumps(baseline), encoding="utf-8")
+
+    # Trace with an unrelated key name whose value matches the baseline email.
+    trace = [
+        {
+            "name": "Sync customer",
+            "required": ["email"],
+            "inputs": {"addr": "customer@example.test"},
+            "aliases": {},
+        }
+    ]
+    trace_path = tmp_path / "trace_baseline_only.json"
+    trace_path.write_text(json.dumps(trace), encoding="utf-8")
+
+    main_window.evidence_page.load_baseline(str(baseline_path))
+    main_window.load_file(str(trace_path))
+    qt_app.processEvents()
+
+    assert main_window.repair_page._diagnosis is not None
+    candidates = main_window.repair_page._diagnosis["candidates"]
+    assert candidates
+    assert candidates[0]["source"] == "addr"
+    assert candidates[0]["reason"] == "baseline_value"
+    assert main_window.repair_page._selected_mapping == ("addr", "email")
+
+
+def test_changing_mapping_clears_stale_verify_result(
+    main_window, qt_app, tmp_path
+):
+    main_window.load_file(str(DEMO_FIXTURE))
+    qt_app.processEvents()
+
+    healthy_regression = [
+        {
+            "name": "Sync customer",
+            "required": ["email"],
+            "inputs": {"email": "ok@example.test"},
+            "aliases": {},
+        }
+    ]
+    reg_path = tmp_path / "reg_stale.json"
+    reg_path.write_text(json.dumps(healthy_regression), encoding="utf-8")
+
+    main_window.repair_page.replay_with_file(str(reg_path))
+    qt_app.processEvents()
+
+    badge = main_window.repair_page.findChild(QLabel, "repair-badge")
+    reg_table = main_window.repair_page.findChild(QTableWidget, "regression-rows")
+    assert badge.text() == "Pass"
+    assert reg_table.rowCount() == 1
+    assert main_window.repair_page.build_report_payload()["verify"] is not None
+
+    main_window.repair_page.set_selected_mapping("other_key", "email")
+    qt_app.processEvents()
+
+    assert badge.text() == "Pending"
+    assert reg_table.rowCount() == 0
+    assert main_window.repair_page.build_report_payload()["verify"] is None
+

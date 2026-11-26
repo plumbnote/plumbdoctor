@@ -165,7 +165,14 @@ class RepairPage(QWidget):
         self._ai_result = ai_result
 
     def set_selected_mapping(self, source: str, target: str) -> None:
-        self._selected_mapping = (source, target)
+        new_mapping = (source, target)
+        if self._selected_mapping != new_mapping:
+            self._selected_mapping = new_mapping
+            self._repaired_envelope = None
+            self._verify_result = None
+            self._preview.setPlainText("")
+            self._regression_table.setRowCount(0)
+            self._set_badge("Pending", "")
         self._mapping_label.setText(f"Selected mapping: {source} -> {target}")
 
     def _active_mappings(self) -> list[tuple[str, str]]:
