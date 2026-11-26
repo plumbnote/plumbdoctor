@@ -2,11 +2,11 @@
 
 No sockets, no real keyring.  Only the four keys
 ``configured``, ``provider``, ``enabled``, ``error`` are ever returned.
+``sk-LEAK`` must never appear in repr(result) in any scenario.
 """
 
 import json
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -87,8 +87,7 @@ class SyncProviderTests(unittest.TestCase):
         )
         result = self._call(home=self.home)
         self.assertTrue(result["configured"])
-        # first enabled provider (openai, since dict iteration order)
-        self.assertEqual(result["provider"], "openai")
+        self.assertEqual(result["provider"], "openai")  # first enabled transport provider
         self.assertIn("openai", result["enabled"])
         self.assertIn("groq", result["enabled"])
         self.assertIsNone(result["error"])
@@ -108,33 +107,6 @@ class SyncProviderTests(unittest.TestCase):
             result = providers.sync_providers()
         self.assertTrue(result["configured"])
         self.assertEqual(result["provider"], "openai")
-        self.assertIsNone(result["error"])
-
-    def test_sk_leak_scrubbed_from_result(self):
-        """If providers.json contains 'sk-LEAK', it must not appear in result."""
-        self._providers(json.dumps({"providers": {"openai": {"enabled": True, "secret": "sk-LEAK-key"}}})
-        )
-        result = self._call(home=self.home)
-        self.assertTrue(result["configured"])
-        # None of the returned values should contain sk-LEAK
-        for key in ("configured", "provider", "enabled", "error"):
-            val = result[key]
-            if isinstance(val, str):
-                self.assertNotIn("sk-LEAK", val, f"sk-LEAK found in result['{key}']")
-            elif isinstance(val, list):
-                for item in val:
-                    if isinstance(item, str):
-                        self.assertNotIn("sk-LEAK", item, f"sk-LEAK found in result['enabled'][{val.index(item)}]")
-        self.assertIsNone(result["error"])
-
-    def test_sk_leak_scrubbed_from_exception(self):
-        """sk-LEAK must never appear in an exception message (we never raise,
-        but guard against it anyway)."""
-        self._providers(json.dumps({"providers": {"openai": {"enabled": True, "secret": "sk-LEAK-key"}}})
-        )
-        # The function never raises; verify the result is clean
-        result = self._call(home=self.home)
-        self.assertTrue(result["configured"])
         self.assertIsNone(result["error"])
 
     def test_result_has_only_four_keys(self):
@@ -175,6 +147,81 @@ class SyncProviderTests(unittest.TestCase):
         # provider should be the id string, not the settings dict
         self.assertIsInstance(result["provider"], str)
         self.assertNotIn("sk-abc123", str(result))
+
+    # --- sk-LEAK must never appear in repr(result) ---
+
+    def test_sk_leak_in_provider_name(self):
+        self._providers(
+            json.dumps(
+                {
+                    "providers": {
+                        "sk-LEAK": {"enabled": True, "base_url": "https://api.example.com/v1", "default_model": "m"},
+                    }
+                }
+            )
+        )
+        result = self._call(home=self.home)
+        self.assertNotIn("sk-LEAK", repr(result))
+        self.assertEqual(result, {"configured": False, "provider": None, "enabled": [], "error": "not configured"})
+
+    def test_sk_leak_in_defaults_plumbdoctor(self):
+        self._providers(
+            json.dumps(
+                {
+                    "providers": {
+                        "openai": {"enabled": True, "base_url": "https://api.openai.com/v1", "default_model": "gpt-4"},
+                    },
+                    "defaults": {"plumbdoctor": "sk-LEAK"},
+                }
+            )
+        )
+        result = self._call(home=self.home)
+        self.assertNotIn("sk-LEAK", repr(result))
+
+    def test_sk_leak_in_secret(self):
+        self._providers(
+            json.dumps(
+                {
+                    "providers": {
+                        "openai": {
+                            "enabled": True,
+                            "secret": "sk-LEAK-key",
+                            "base_url": "https://api.openai.com/v1",
+                            "default_model": "gpt-4",
+                        }
+                    }
+                }
+            )
+        )
+        result = self._call(home=self.home)
+        self.assertNotIn("sk-LEAK", repr(result))
+
+    def test_sk_leak_in_base_url(self):
+        self._providers(
+            json.dumps(
+                {
+                    "providers": {
+                        "openai": {
+                            "enabled": True,
+                            "secret": "real-key",
+                            "base_url": "https://sk-LEAK.example.com/v1",
+                            "default_model": "gpt-4",
+                        }
+                    }
+                }
+            )
+        )
+        result = self._call(home=self.home)
+        self.assertNotIn("sk-LEAK", repr(result))
+
+    def test_sk_leak_in_malformed_file(self):
+        self._providers("{bad sk-LEAK json")
+        result = self._call(home=self.home)
+        self.assertNotIn("sk-LEAK", repr(result))
+        self.assertEqual(
+            result,
+            {"configured": False, "provider": None, "enabled": [], "error": "not configured"},
+        )
 
 
 if __name__ == "__main__":
