@@ -1,5 +1,5 @@
 # PyInstaller spec: one-folder build with a windowed GUI and a console CLI.
-# Run through packaging/build.ps1. Output lands in dist/plumbdoctor/.
+# Run through packaging/build.ps1. Output lands in dist/plumbdoctor.
 import os
 import sys
 from importlib.util import find_spec
@@ -34,8 +34,25 @@ EXCLUDES = [
     "PySide6.QtWebEngineQuick",
     "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebSockets",
-    "PyQt5",
-    "PyQt6",
+    "PySide6.Qt3DCore",
+    "PySide6.QtCharts",
+    "PySide6.QtDataVisualization",
+    "PySide6.QtGraphs",
+    "PySide6.QtMultimedia",
+    "PySide6.QtPdf",
+    "PySide6.QtWebChannel",
+    "PySide6.QtWebEngineCore",
+    "PySide6.QtWebEngineQuick",
+    "PySide6.QtWebEngineWidgets",
+    "PySide6.QtSvg",
+    "PySide6.QtNetwork",
+    "PySide6.QtPositioning",
+    "PySide6.QtPrintSupport",
+    "PySide6.QtSql",
+    "PySide6.QtTest",
+    "PySide6.QtWidgets",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
     "pytest",
     "tkinter",
 ]
@@ -71,7 +88,9 @@ gui_exe = EXE(
     name="plumbdoctor-gui",
     console=False,
     upx=False,
+    icon=os.path.join(ROOT, "packaging", "plumbdoctor.ico"),
 )
+
 cli_exe = EXE(
     PYZ(cli.pure),
     cli.scripts,
@@ -80,6 +99,7 @@ cli_exe = EXE(
     name="plumbdoctor",
     console=True,
     upx=False,
+    icon=os.path.join(ROOT, "packaging", "plumbdoctor.ico"),
 )
 
 COLLECT(
