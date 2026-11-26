@@ -39,8 +39,7 @@ try {
 
     # Ensure the application icon exists before invoking PyInstaller.
     if (-not (Test-Path "$root/packaging/plumbdoctor.ico")) {
-        Write-Host "==> generating packaging/plumbdoctor.ico"
-        & $Python "$root/packaging/make_icon.py"
+        Invoke-Step "icon" @("packaging/make_icon.py")
     }
 
     Invoke-Step "pyinstaller" @(
