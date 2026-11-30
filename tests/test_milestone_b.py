@@ -259,7 +259,10 @@ def test_release_workflow_contributing_and_security_docs_present():
     assert "softprops/action-gh-release" in release_yml
     assert '"v*"' in release_yml
     assert "SkipSelftest" in release_yml
-    assert "plumbdoctor-gui.exe" in release_yml
+    # One-folder build: the exes need _internal/, so the whole folder ships zipped.
+    assert "Compress-Archive -Path dist/plumbdoctor " in release_yml
+    assert "plumbdoctor-windows-x64.zip" in release_yml
+    assert "SHA256SUMS.txt" in release_yml
 
     contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "QT_QPA_PLATFORM=offscreen" in contributing
