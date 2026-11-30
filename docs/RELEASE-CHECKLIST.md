@@ -10,3 +10,4 @@ Use this list before tagging a release. Push the work on a feature branch. Never
 - [ ] Release workflow attached `plumbdoctor-windows-x64.zip`, the wheel, the sdist and `SHA256SUMS.txt`
 - [ ] Unzip the Windows asset on a clean machine and run `plumbdoctor-gui.exe`
 - [ ] One-line installers work from `main` (`irm .../install.ps1 | iex`, `curl .../install.sh | sh`)
+- [ ] Repository Settings → Social preview shows `docs/social-preview.png`
