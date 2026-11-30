@@ -3,6 +3,22 @@
 import json
 import sys
 
+USAGE = """usage: plumbdoctor COMMAND TRACE [options]
+
+Find the first broken handoff in an automation workflow run.
+
+commands:
+  import TRACE [--out PATH]                      print or write the redacted trace
+  diagnose TRACE [--baseline PATH] [--format text|json]
+                                                 report the first broken step (exit 1 if broken)
+  verify TRACE --map SOURCE=TARGET [--map ...] [--regression PATH]
+                                                 replay a mapping and check regressions
+
+  -h, --help     show this help
+  -V, --version  show the version
+
+Desktop app: plumbdoctor-gui"""
+
 
 def main(argv=None):
     if argv is None:
@@ -10,10 +26,18 @@ def main(argv=None):
     
     if not argv:
         print("error: no command given", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
-    
+
     command = argv[0]
-    
+    if command in ("-h", "--help", "help"):
+        print(USAGE)
+        return 0
+    if command in ("-V", "--version"):
+        from . import __version__
+        print(f"plumbdoctor {__version__}")
+        return 0
+
     if command == "import":
         return cmd_import(argv[1:])
     elif command == "diagnose":
