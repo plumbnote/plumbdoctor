@@ -165,6 +165,15 @@ QFrame#broken-step {{
     padding: 8px;
 }}
 
+QWidget#broken-step QLabel,
+QFrame#broken-step QLabel {{
+    background: transparent;
+    color: {t["broken_fg"]};
+    border: none;
+    padding: 0;
+    font-weight: 600;
+}}
+
 QLabel#repair-badge {{
     font-weight: 700;
     padding: 6px 12px;
