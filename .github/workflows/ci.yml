@@ -71,7 +71,7 @@ jobs:
         run: |
           export PLUMBDOCTOR_SOURCE="plumbdoctor[gui] @ file://$GITHUB_WORKSPACE"
           sh install.sh
-          if [ "${{ matrix.method }}" = "venv" ]; then BIN="$RUNNER_TEMP/bin"; else BIN="$HOME/.local/bin"; fi
+          if [ "${{ matrix.method }}" = "venv" ]; then BIN="$RUNNER_TEMP/bin"; else BIN="$(pipx environment --value PIPX_BIN_DIR)"; fi
           "$BIN/plumbdoctor" --version
           test -x "$BIN/plumbdoctor-gui"
           set +e; "$BIN/plumbdoctor" diagnose demo/fixture.json; code=$?; set -e
