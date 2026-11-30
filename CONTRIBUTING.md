@@ -37,10 +37,18 @@ python -m pytest -q
 
 The desktop UI uses `PySide6-Essentials` only. Do not add Qt WebEngine, Qt Addons, or a local browser server.
 
+## Screenshots
+
+If you change the UI, regenerate the README screenshots (offscreen, synthetic data):
+
+```sh
+python scripts/capture_screenshots.py
+```
+
 ## Secrets
 
 Do not put API keys, bearer tokens, or passwords in the repository, in `providers.json`, in tests, or in log output. Provider secrets stay in the OS keyring (service `plumbnote`, username = provider id). The JSON field `"secret": "keyring"` means the key is not in the file.
 
 ## Windows executable
 
-Tag builds use `.github/workflows/release.yml`. A normal pull request runs tests only. It does not run PyInstaller.
+Tag builds use `.github/workflows/release.yml`. It zips the one-folder PyInstaller build, adds a wheel, sdist and `SHA256SUMS.txt`, and publishes a GitHub Release. Pull requests run tests and both installers only. They do not run PyInstaller.

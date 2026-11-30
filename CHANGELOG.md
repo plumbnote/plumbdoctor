@@ -7,7 +7,13 @@
 - Command palette on Ctrl+K.
 - Window size and splitter positions persist in QSettings.
 - Diagnostic reports export as HTML in addition to JSON and Markdown.
-- Tag workflow builds the Windows executables. Pull requests still run tests only.
+- One-line installers: `install.ps1` (Windows) and `install.sh` (macOS/Linux) via pipx, uv, or a private venv.
+- `plumbdoctor --help` and `plumbdoctor --version`.
+- `plumbdoctor-gui TRACE` opens a trace passed on the command line.
+- Release workflow ships the whole Windows app folder as `plumbdoctor-windows-x64.zip`, plus wheel, sdist and `SHA256SUMS.txt`. 1.0.0 tag builds uploaded bare `.exe` files that could not start without `_internal/`.
+- Fixed: the broken-step row in the timeline painted dark boxes behind its labels.
+- CI runs on Linux (Python 3.11-3.13), Windows and macOS, and installs with both installers.
+- README rewrite with screenshots, issue and PR templates, Code of Conduct, Dependabot.
 
 ## 1.0.0
 

@@ -1,0 +1,43 @@
+name: Bug report
+description: Something in PlumbDoctor does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead? Paste any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: |
+        Steps, the command you ran, and a small **synthetic** trace that triggers it.
+        Please do not paste real customer traces, API keys or other secrets.
+      placeholder: |
+        plumbdoctor diagnose trace.json --format json
+        [{"name": "Sync customer", "required": ["email"], "inputs": {"contact_email": "a@example.test"}}]
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where?
+      options:
+        - Desktop app
+        - CLI (import / diagnose / verify)
+        - Installer (install.ps1 / install.sh)
+        - Windows .exe
+        - AI hook / providers.json
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "Windows 11 / macOS 15 / Ubuntu 24.04, Python 3.12, plumbdoctor --version"
+    validations:
+      required: true
