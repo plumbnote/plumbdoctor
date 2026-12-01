@@ -81,3 +81,26 @@ def test_install_sh_rejects_unknown_method():
     result = subprocess.run(["sh", "install.sh"], cwd=ROOT, env=env, capture_output=True, text=True)
     assert result.returncode == 1
     assert "must be auto, pipx, uv or venv" in result.stderr
+
+
+GUI_WITH_BAD_TRACE = """
+import sys
+from PySide6.QtWidgets import QApplication, QMessageBox
+from plumbdoctor.gui import app
+QMessageBox.warning = lambda *a: print("WARNED", a[2])
+QApplication.exec = lambda self: 0
+raise SystemExit(app.main(["prog", sys.argv[1]]))
+"""
+
+
+def test_gui_survives_a_malformed_trace_argument(tmp_path):
+    pytest.importorskip("PySide6")
+    bad = tmp_path / "bad.json"
+    bad.write_text("{broken", encoding="utf-8")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    result = subprocess.run(
+        [sys.executable, "-c", GUI_WITH_BAD_TRACE, str(bad)],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "WARNED Could not open" in result.stdout and "bad.json" in result.stdout
