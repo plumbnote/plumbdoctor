@@ -1,71 +1,206 @@
-# PlumbDoctor
+<div align="center">
 
-![PlumbDoctor — Find the first broken handoff](assets/logo.png)
+![PlumbDoctor: find the first broken handoff](assets/logo.png)
 
-![workflow-automation](https://img.shields.io/badge/workflow--automation-F6A67A?style=flat-square) ![debugging](https://img.shields.io/badge/debugging-F6A67A?style=flat-square) ![data-contracts](https://img.shields.io/badge/data--contracts-F6A67A?style=flat-square)
+### Your automation broke at step 14. PlumbDoctor tells you why.
 
-**Failure diagnosis for automation workflows.** A CRM sync stops after a customer record changes shape. Walk the trace in execution order to find the first missing input and inspect the evidence for a repair.
+Open a failed workflow run. PlumbDoctor walks it in execution order, stops at the **first step
+whose required input is missing**, ranks the fields that most likely should have filled it, and
+lets you **replay the fix against regression runs** before you touch production.
 
-## See it run
+[![CI](https://github.com/stepan4002/plumbdoctor/actions/workflows/ci.yml/badge.svg)](https://github.com/stepan4002/plumbdoctor/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/stepan4002/plumbdoctor?color=F6A67A&label=release)](https://github.com/stepan4002/plumbdoctor/releases/latest)
+![Python](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)
+![Qt](https://img.shields.io/badge/native-PySide6%20%2F%20Qt%206-41CD52?logo=qt&logoColor=white)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-![Animated terminal output from the included PlumbDoctor demo](assets/preview.gif)
+[Install](#install-one-line) · [Quick start](#quick-start) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Trace format](#trace-format) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
 
-From the repository root, run the preview with Python 3.8 or newer. It uses the standard library and a local fixture.
+![PlumbDoctor desktop app: the broken step highlighted in the execution timeline](docs/screenshots/trace.png)
 
-```sh
-python demo/run.py
+</div>
+
+---
+
+## Why PlumbDoctor?
+
+A CRM sync stops after someone renames `email` to `contact_email`. The workflow log says
+*"step failed"*. You scroll through 40 JSON blobs looking for the one field that moved.
+
+PlumbDoctor does that walk for you, and it does it without sending your data anywhere:
+
+| | Scrolling run logs | Re-running in production | **PlumbDoctor** |
+|---|:---:|:---:|:---:|
+| Points at the **first** broken handoff, not the last error | ✗ | ✗ | **✓** |
+| Ranks candidate field mappings (alias, baseline value, name similarity) | ✗ | ✗ | **✓** |
+| Diffs the failed run against a last-known-good run | manual | ✗ | **✓** |
+| Replays a fix against regression runs before you ship it | ✗ | risky | **✓** |
+| Redacts passwords, tokens and API keys before display or export | ✗ | ✗ | **✓** |
+| Runs locally, no account, no cloud, standard-library CLI | ✓ | ✗ | **✓** |
+
+Built for anyone who maintains automations: n8n, Zapier, Make, Airflow, home-grown ETL, or
+agent pipelines. If you can export a run as JSON steps, PlumbDoctor can read it.
+
+## Features
+
+- 🩺 **First-broken-handoff diagnosis.** Walks steps in order and stops at the first missing
+  required input, with the observed keys beside it.
+- 🧪 **Evidence ranking.** Candidate mappings scored by declared alias (100), matching value in a
+  baseline run (80), name similarity (60) and unmapped keys (40).
+- 🔁 **Repair replay.** Apply a mapping to a *copy* of the run, replay regression fixtures, and get
+  a clear `Pass` / `Fail` per run. The original trace is never modified.
+- 🔒 **Redaction by default.** Sensitive keys (`password`, `token`, `api_key`, …) show as
+  `[REDACTED]` until you tick **Show secrets**. Exports and the AI hook only ever see redacted data.
+- 📄 **Reports.** Export the session as **JSON, Markdown or HTML** (HTML is fully escaped).
+- ⌨️ **Keyboard-first.** `Ctrl+K` command palette to jump between pages, toggle the theme or export.
+- 🎨 **Dark and light themes**, synced live with PlumbCenter's `settings.json`.
+- 🤖 **Optional AI second opinion** through your own provider, with keys kept in the OS keyring.
+- 🖥️ **Native everywhere.** PySide6 / Qt 6 only: no web view, no local server, no Electron.
+
+## Install (one line)
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/stepan4002/plumbdoctor/main/install.ps1 | iex
 ```
 
+**macOS / Linux:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbdoctor/main/install.sh | sh
+```
+
+The installers use **pipx** if you have it, then **uv**, then a private virtual environment.
+They need Python 3.11+, never ask for admin rights or `sudo`, and never run a downloaded binary.
+On Windows they also add a **PlumbDoctor** Start Menu shortcut.
+
+Pin a release with `PLUMBDOCTOR_REF=v1.1.0` (or `-Ref v1.1.0` when you run the `.ps1` file directly).
+Read either script before piping it to a shell if you prefer. They are short.
+
 <details>
-<summary>Read the demo output</summary>
+<summary>Other ways to install</summary>
+
+**With pipx or uv directly:**
+
+```sh
+pipx install "plumbdoctor[gui] @ https://github.com/stepan4002/plumbdoctor/archive/main.tar.gz"
+uv tool install "plumbdoctor[gui] @ https://github.com/stepan4002/plumbdoctor/archive/main.tar.gz"
+```
+
+**Windows app, no Python needed:** download `plumbdoctor-windows-x64.zip` from the
+[latest release](https://github.com/stepan4002/plumbdoctor/releases/latest), unzip it, and run
+`plumbdoctor-gui.exe`. Check the download against `SHA256SUMS.txt`.
+
+**From source:**
+
+```sh
+git clone https://github.com/stepan4002/plumbdoctor.git
+cd plumbdoctor
+pip install -e .              # command line only, no dependencies
+pip install -e ".[gui]"       # adds the desktop app
+pip install -e ".[ai]"        # adds OS keyring access for the optional AI hook
+```
+
+</details>
+
+## Quick start
+
+The repository ships a broken CRM sync run. Diagnose it:
+
+```sh
+plumbdoctor diagnose demo/fixture.json
+```
 
 ```text
 Inspect Load record
 Inspect Sync customer
 Missing input: email
 Observed keys: contact_email
-Candidate mapping: contact_email -> email
+Candidate mapping: contact_email -> email (alias, score 100)
 ```
 
-</details>
-
-## Explore the fixture
-
-Inspect a CRM sync → Locate a missing field → Suggest a mapping change.
-
-Rename contact_email to email in the failed step and rerun it. The missing-field report disappears once the input satisfies the contract. Suggested mappings come from aliases supplied in the trace.
-
-[Edit the sample input](demo/fixture.json) · [Inspect the demo source](demo/run.py)
-
-## Roadmap
-
-All three milestones are implemented:
-
-- [x] **Trace import** — Read exported workflow runs and redact sensitive inputs.
-- [x] **Evidence-based diagnosis** — Compare failed runs with a successful baseline and rank likely causes.
-- [x] **Repair verification** — Replay a proposed mapping against a regression fixture.
-
-The standalone preview remains available via `python demo/run.py`.
-
-## Install
-
-PlumbDoctor 1.0.0 needs Python 3.11 or newer. From the repository root:
+The exit code is `1` because the run is broken, so it drops straight into CI or a cron job.
+Now prove the fix before you change the workflow:
 
 ```sh
-pip install -e .              # command line only, no dependencies
-pip install -e ".[gui]"       # adds the desktop app
-pip install -e ".[ai]"        # adds OS keyring access for the optional AI hook
+plumbdoctor verify demo/fixture.json --map contact_email=email
 ```
 
-On Windows, `powershell -ExecutionPolicy Bypass -File packaging/build.ps1` builds the desktop app and CLI into `dist/plumbdoctor/`. It needs `pip install -e ".[gui,dev]"` first. Add `".[gui,dev,ai]"` to bundle keyring support.
+Or open it in the desktop app and click through **Trace → Evidence → Repair**:
 
-Install `".[ai]"` (or bundle it in the Windows build) so the desktop app can read API keys from the OS keyring. See **Provider config (PlumbCenter)** below.
+```sh
+plumbdoctor-gui demo/fixture.json
+```
 
-## Provider config (PlumbCenter)
+No install at all? `python demo/run.py` runs a standard-library preview of the same walk.
 
-PlumbDoctor reads the same provider file as [PlumbCenter](https://plumbnote.com): **`~/.plumbnote/providers.json`** (Windows: `%USERPROFILE%\.plumbnote\providers.json`). Set the environment variable **`PLUMBNOTE_HOME`** to use a different directory; the file is always **`providers.json`** inside that folder.
+![Animated terminal output from the included PlumbDoctor demo](assets/preview.gif)
 
-Never put API keys, bearer tokens, or other secrets in `providers.json`. For an enabled provider, set **`"secret": "keyring"`** and store the key in the **OS keyring** (service **`plumbnote`**, username = provider id). Supported provider ids: `openai`, `groq`, `openrouter`, `ollama`, `z.ai`, and `zai`. The AI hook sends only the redacted diagnosis.
+## The desktop app
+
+| Evidence | Repair |
+|---|---|
+| ![Evidence page: failed inputs beside the baseline run, with ranked candidate mappings](docs/screenshots/evidence.png) | ![Repair page: mapping applied to a redacted copy, regression replay passing](docs/screenshots/repair.png) |
+
+- **Trace.** Open or drag in `.json` / `.jsonl` files, switch runs in multi-run documents, and
+  inspect the timeline with the first broken handoff highlighted. Secrets stay hidden until
+  **Show secrets** is on.
+- **Evidence.** Pick a last-known-good run as a baseline, compare the failed step's inputs side by
+  side, review ranked candidate mappings, and optionally ask the configured AI provider.
+- **Repair.** Apply the selected mapping to a copy, replay regression fixtures for a `Pass` / `Fail`
+  verdict, and export JSON, Markdown or HTML reports.
+- **Command palette.** `Ctrl+K` jumps between pages, toggles the theme, or exports a report.
+- **PlumbCenter sync.** The window reloads `providers.json` when it changes and follows
+  `settings.json` when the shared theme is `dark`, `light` or `system`.
+
+Window size and splitter positions are remembered between sessions.
+
+## CLI reference
+
+```sh
+plumbdoctor import   TRACE [--out PATH]
+plumbdoctor diagnose TRACE [--baseline PATH] [--format text|json]
+plumbdoctor verify   TRACE --map SOURCE=TARGET [--map ...] [--regression PATH]
+plumbdoctor --help | --version
+```
+
+- `import` prints the redacted trace, or writes it with `--out PATH`.
+- `diagnose` prints a text failure report, or JSON with `--format json`. Exit `1` when broken.
+- `verify` replays `--map SOURCE=TARGET` pairs and checks regression fixtures.
+- For a file holding several runs, the CLI reads the first one.
+
+The CLI uses only the Python standard library, so installing without the `[gui]` extra stays
+dependency-free for servers and CI.
+
+## Trace format
+
+A trace is an ordered list of steps. Each step names the inputs it **requires**, the inputs it
+**received**, and optional **aliases** (target field → source field) your workflow declares:
+
+```json
+[
+  { "name": "Load record",   "required": ["id"],    "inputs": { "id": 317 } },
+  { "name": "Sync customer", "required": ["email"],
+    "inputs": { "contact_email": "customer@example.test" },
+    "aliases": { "email": "contact_email" } }
+]
+```
+
+PlumbDoctor also accepts `{"steps": [...]}`, a multi-run document `{"runs": [trace, ...]}`, and
+`.jsonl` files with one run per line. Export runs from your automation tool and reshape them with a
+few lines of script. Contributions of ready-made converters are very welcome.
+
+## Optional AI hook (PlumbCenter providers)
+
+PlumbDoctor reads the same provider file as [PlumbCenter](https://plumbnote.com):
+**`~/.plumbnote/providers.json`** (Windows: `%USERPROFILE%\.plumbnote\providers.json`). Set
+**`PLUMBNOTE_HOME`** to use a different directory.
+
+Never put API keys in `providers.json`. For an enabled provider, set **`"secret": "keyring"`** and
+store the key in the **OS keyring** (service **`plumbnote`**, username = provider id). Supported
+provider ids: `openai`, `groq`, `openrouter`, `ollama`, `z.ai` and `zai`.
 
 ```json
 {
@@ -78,46 +213,33 @@ Never put API keys, bearer tokens, or other secrets in `providers.json`. For an 
       "secret": "keyring"
     }
   },
-  "defaults": {
-    "plumbdoctor": "openai"
-  }
+  "defaults": { "plumbdoctor": "openai" }
 }
 ```
 
-If no provider is enabled or no key is in the keyring, the AI hook stays off.
+The AI hook sends **only the redacted diagnosis**. With no provider enabled or no key in the
+keyring, it stays off. Install the keyring extra with `pip install "plumbdoctor[gui,ai]"`.
 
-## CLI
+## FAQ
 
-PlumbDoctor ships a small command-line interface backed by the standard library.
+**Does PlumbDoctor upload my traces?** No. Everything runs locally. The only network call is the
+optional AI hook, which you configure yourself and which only receives the redacted diagnosis.
 
-```sh
-python -m plumbdoctor import demo/fixture.json
-python -m plumbdoctor diagnose demo/fixture.json
-python -m plumbdoctor verify demo/fixture.json --map 'contact_email=email'
-```
+**Which automation tools does it support?** Any tool whose runs you can export as JSON steps. The
+trace format above is deliberately small.
 
-- `import` prints the redacted trace (or writes it with `--out PATH`).
-- `diagnose` prints a text failure report, or JSON with `--format json`.
-- `verify` replays `--map SOURCE=TARGET` pairs and checks regressions.
-- Trace files may be `.json` or `.jsonl`. For a file holding several runs, the CLI reads the first one.
+**Can I use it in CI?** Yes. `plumbdoctor diagnose` exits `1` on a broken run and
+`--format json` gives a machine-readable report.
 
-Built by [Plumbnote](https://plumbnote.com).
+**Why a desktop app instead of a web UI?** Traces often hold customer data. A native app with no
+server and no web view keeps that data on your machine.
 
-## Desktop app
+## Contributing
 
-PlumbDoctor includes a native Qt 6 desktop app built with `PySide6-Essentials` (no web view or local server).
+Bug reports, trace converters, docs fixes and code are all welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and
+[SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
 
-```sh
-pip install -e ".[gui]"
-plumbdoctor-gui
-```
+## License
 
-Or launch it as a module:
-
-```sh
-python -m plumbdoctor.gui.app
-```
-
-- **Trace** — Open or drag-and-drop `.json` and `.jsonl` files, switch runs in multi-run documents, inspect the execution timeline with the first broken handoff highlighted, and preview redacted inputs (secrets stay hidden until **Show secrets** is enabled).
-- **Evidence** — Compare failed step inputs against a baseline run, review ranked candidate mappings, and optionally run the configured AI hook.
-- **Repair** — Apply a candidate mapping on a copy, replay against regression fixtures for a `Pass` / `Fail` check, and export JSON or Markdown reports.
+[MIT](LICENSE). Built by [Plumbnote](https://plumbnote.com).

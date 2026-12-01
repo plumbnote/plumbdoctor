@@ -46,6 +46,34 @@ THEMES = {
 }
 
 
+def system_theme() -> str:
+    """Resolve the OS color scheme to dark or light. Defaults to dark."""
+    try:
+        from PySide6.QtGui import QGuiApplication, Qt
+
+        app = QGuiApplication.instance()
+        if app is not None:
+            scheme = app.styleHints().colorScheme()
+            if scheme == Qt.ColorScheme.Light:
+                return "light"
+            if scheme == Qt.ColorScheme.Dark:
+                return "dark"
+    except Exception:
+        pass
+    return "dark"
+
+
+def concrete_theme(name: str | None, fallback: str = "dark") -> str:
+    """Map a shared preference to a stylesheet name."""
+    if name in ("dark", "light"):
+        return name
+    if name == "system":
+        return system_theme()
+    if fallback in ("dark", "light"):
+        return fallback
+    return "dark"
+
+
 def build_stylesheet(theme_name: str = "dark") -> str:
     """Return a single QSS string for the given theme name."""
     name = theme_name if theme_name in THEMES else "dark"
@@ -135,6 +163,15 @@ QFrame#broken-step {{
     border: 1px solid {t["broken_border"]};
     border-radius: 6px;
     padding: 8px;
+}}
+
+QWidget#broken-step QLabel,
+QFrame#broken-step QLabel {{
+    background: transparent;
+    color: {t["broken_fg"]};
+    border: none;
+    padding: 0;
+    font-weight: 600;
 }}
 
 QLabel#repair-badge {{

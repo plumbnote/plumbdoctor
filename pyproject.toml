@@ -4,14 +4,33 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plumbdoctor"
-version = "1.0.0"
+version = "1.1.0"
 description = "Failure diagnosis for automation workflows."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "Plumbnote" }]
+keywords = ["workflow-automation", "debugging", "data-contracts", "n8n", "zapier", "make", "trace", "qt"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: X11 Applications :: Qt",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/stepan4002/plumbdoctor"
+Issues = "https://github.com/stepan4002/plumbdoctor/issues"
+Changelog = "https://github.com/stepan4002/plumbdoctor/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 gui = ["PySide6-Essentials>=6.7"]

@@ -1,5 +1,6 @@
-"""Export a diagnosis session as a JSON or Markdown report."""
+"""Export a diagnosis session as a JSON, Markdown, or HTML report."""
 
+import html
 import json
 
 from .trace import redact
@@ -110,23 +111,110 @@ def _markdown(report):
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
+def _esc(value):
+    return html.escape("" if value is None else str(value), quote=True)
+
+
+def _html(report):
+    """Standalone HTML report. Every interpolated value is escaped."""
+    diagnosis = report.get("diagnosis") or {}
+    verify = report.get("verify") or {}
+    parts = [
+        "<!DOCTYPE html>",
+        '<html lang="en">',
+        "<head>",
+        '<meta charset="utf-8">',
+        "<title>PlumbDoctor report</title>",
+        "<style>",
+        "body{font-family:Segoe UI,sans-serif;background:#1a1d23;color:#e8eaed;margin:32px;}",
+        "h1{color:#79ccf3;font-size:22px;} h2{font-size:16px;} ",
+        "code,pre{background:#23272f;padding:8px;white-space:pre-wrap;}",
+        "</style>",
+        "</head>",
+        "<body>",
+        "<h1>PlumbDoctor report</h1>",
+        f"<p>Trace: {_esc(report.get('trace_path') or 'not recorded')}</p>",
+        f"<p>Baseline: {_esc(report.get('baseline_path') or 'none')}</p>",
+        "<h2>Diagnosis</h2>",
+    ]
+    if not diagnosis:
+        parts.append("<p>Not run.</p>")
+    elif diagnosis.get("ok"):
+        parts.append("<p>No broken handoff.</p>")
+    else:
+        parts.append(
+            "<ul>"
+            f"<li>Broken step: {_esc(diagnosis.get('step_name'))}</li>"
+            f"<li>Missing input: {_esc(diagnosis.get('missing_field'))}</li>"
+            f"<li>Observed keys: {_esc(', '.join(diagnosis.get('observed_keys') or []) or 'none')}</li>"
+            "</ul>"
+        )
+        for cand in diagnosis.get("candidates") or []:
+            parts.append(
+                "<p>"
+                f"{_esc(cand.get('source'))} -&gt; {_esc(cand.get('target'))} "
+                f"({_esc(cand.get('reason'))}, score {_esc(cand.get('score'))})"
+                "</p>"
+            )
+    parts.append("<h2>Mapping</h2>")
+    mapping = report.get("mapping") or []
+    if not mapping:
+        parts.append("<p>None applied.</p>")
+    else:
+        parts.append("<ul>")
+        for item in mapping:
+            source, target = _mapping_pair(item)
+            parts.append(f"<li>{_esc(source)} -&gt; {_esc(target)}</li>")
+        parts.append("</ul>")
+    parts.append("<h2>Verification</h2>")
+    if not verify:
+        parts.append("<p>Not run.</p>")
+    else:
+        parts.append(f"<p>Result: {'Pass' if verify.get('passed') else 'Fail'}</p>")
+        parts.append("<ul>")
+        for reg in verify.get("regressions") or []:
+            status = "pass" if reg.get("ok") else "fail"
+            parts.append(f"<li>Regression {_esc(reg.get('index'))}: {status}</li>")
+        parts.append("</ul>")
+    parts.append("<h2>AI notes</h2>")
+    ai = report.get("ai")
+    if not ai:
+        parts.append("<p>Not requested.</p>")
+    elif not ai.get("available"):
+        parts.append(f"<p>Unavailable: {_esc(ai.get('error') or 'not configured')}</p>")
+    else:
+        parts.append(f"<p>Provider: {_esc(ai.get('provider'))}</p>")
+        parts.append(f"<pre>{_esc(ai.get('text') or '')}</pre>")
+    parts.append("</body></html>")
+    return "\n".join(parts) + "\n"
+
+
 def render_report(payload, fmt):
-    """Render payload as 'json' or 'markdown' text ending in one newline.
+    """Render payload as 'json', 'markdown', or 'html' text ending in one newline.
 
     Reads the keys trace_path, baseline_path, diagnosis, mapping, verify, ai.
     """
+    cleaned = _clean(payload)
     if fmt == "json":
         return json.dumps(
-            _clean(payload), indent=2, sort_keys=True, ensure_ascii=False
+            cleaned, indent=2, sort_keys=True, ensure_ascii=False
         ) + "\n"
     if fmt == "markdown":
-        return _markdown(_clean(payload))
-    raise ValueError("report format must be 'json' or 'markdown'")
+        return _markdown(cleaned)
+    if fmt == "html":
+        return _html(cleaned)
+    raise ValueError("report format must be 'json', 'markdown', or 'html'")
 
 
 def write_report(payload, path):
-    """Write a UTF-8 report. .md/.markdown selects Markdown, otherwise JSON."""
-    is_markdown = str(path).lower().endswith((".md", ".markdown"))
-    text = render_report(payload, "markdown" if is_markdown else "json")
+    """Write a UTF-8 report. .md selects Markdown, .html selects HTML, else JSON."""
+    lower = str(path).lower()
+    if lower.endswith((".md", ".markdown")):
+        fmt = "markdown"
+    elif lower.endswith((".html", ".htm")):
+        fmt = "html"
+    else:
+        fmt = "json"
+    text = render_report(payload, fmt)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)

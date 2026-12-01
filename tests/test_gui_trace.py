@@ -47,7 +47,11 @@ def main_window(qt_app, tmp_path):
     settings = QSettings(ini_path, QSettings.Format.IniFormat)
     settings.clear()
     settings.setValue(THEME_KEY, "dark")
-    window = MainWindow(settings=settings)
+    window = MainWindow(
+        settings=settings,
+        providers_path=tmp_path / "providers.json",
+        settings_path=tmp_path / "settings.json",
+    )
     window.show()
     qt_app.processEvents()
     yield window

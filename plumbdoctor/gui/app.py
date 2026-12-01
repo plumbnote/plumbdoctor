@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
@@ -13,37 +14,44 @@ from plumbdoctor.gui.theme import (
     SETTINGS_ORG,
     THEME_KEY,
     build_stylesheet,
+    concrete_theme,
 )
+from plumbdoctor.providers import default_settings_path, load_theme_preference
 
 
-def _parse_args(argv: list[str] | None) -> list[str]:
-    if argv is None:
-        return list(sys.argv)
-    return list(argv)
+def trace_argument(argv: list[str]) -> str | None:
+    """Return the first existing .json/.jsonl path after the program name."""
+    for arg in argv[1:]:
+        if arg.lower().endswith((".json", ".jsonl")) and Path(arg).is_file():
+            return arg
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
     """Create the Qt application and show the main window."""
-    _parse_args(argv)
-
+    argv = list(sys.argv if argv is None else argv)
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
 
-    app = QApplication(sys.argv if argv is None else argv)
+    app = QApplication(argv)
     app.setOrganizationName(SETTINGS_ORG)
     app.setApplicationName(SETTINGS_APP)
 
     from PySide6.QtCore import QSettings
 
     settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
-    theme = settings.value(THEME_KEY, "dark")
-    if theme not in ("dark", "light"):
-        theme = "dark"
+    fallback = settings.value(THEME_KEY, "dark")
+    if fallback not in ("dark", "light"):
+        fallback = "dark"
+    theme = concrete_theme(load_theme_preference(default_settings_path()), fallback=fallback)
     app.setStyleSheet(build_stylesheet(theme))
 
     window = MainWindow(settings=settings)
     window.show()
+    trace = trace_argument(argv)
+    if trace is not None:
+        window.load_file(trace)
 
     return app.exec()
 
