@@ -76,7 +76,7 @@ The installers use **pipx** if you have it, then **uv**, then a private virtual 
 They need Python 3.11+, never ask for admin rights or `sudo`, and never run a downloaded binary.
 On Windows they also add a **PlumbDoctor** Start Menu shortcut.
 
-Pin a release with `PLUMBDOCTOR_REF=v1.1.0` (or `-Ref v1.1.0` when you run the `.ps1` file directly).
+Pin a release with `PLUMBDOCTOR_REF=v1.1.1` (or `-Ref v1.1.1` when you run the `.ps1` file directly).
 Read either script before piping it to a shell if you prefer. They are short.
 
 <details>
