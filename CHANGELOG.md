@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed: `plumbdoctor-gui TRACE` with an unreadable or malformed trace crashed at startup; it now opens and shows a warning.
+
 ## 1.1.0
 
 - Live reload when PlumbCenter updates `~/.plumbnote/providers.json`.
