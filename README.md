@@ -240,6 +240,11 @@ Bug reports, trace converters, docs fixes and code are all welcome. See
 [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and
 [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
 
+## More from Plumbnote
+
+- **[PlumbCheck](https://github.com/stepan4002/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
+- All projects: [github.com/stepan4002](https://github.com/stepan4002) · [plumbnote.com](https://plumbnote.com)
+
 ## License
 
 [MIT](LICENSE). Built by [Plumbnote](https://plumbnote.com).
