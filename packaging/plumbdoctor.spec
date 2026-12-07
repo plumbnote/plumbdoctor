@@ -15,7 +15,11 @@ if not os.path.isfile(os.path.join(ROOT, "plumbdoctor", "gui", "app.py")):
     raise SystemExit("plumbdoctor/gui/app.py is missing: add the desktop UI before building.")
 
 hidden = collect_submodules("plumbdoctor")
-datas = [(os.path.join(ROOT, "assets", "logo.png"), "assets")]
+datas = [
+    (os.path.join(ROOT, "assets", "logo.png"), "assets"),
+    # `plumbdoctor demo` and the app's "Open example" read these next to the package.
+    (os.path.join(ROOT, "plumbdoctor", "examples"), os.path.join("plumbdoctor", "examples")),
+]
 
 # keyring is optional. When present, ship its backends so the AI hook can read keys.
 if find_spec("keyring") is not None:

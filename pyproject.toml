@@ -46,5 +46,8 @@ plumbdoctor-gui = "plumbdoctor.gui.app:main"
 [tool.setuptools.packages.find]
 include = ["plumbdoctor*"]
 
+[tool.setuptools.package-data]
+plumbdoctor = ["examples/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
