@@ -1,7 +1,7 @@
 #!/bin/sh
 # PlumbDoctor one-line installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbdoctor/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.sh | sh
 #
 # Installs the CLI and the desktop app with pipx when available, then uv, then a
 # private venv. It never uses sudo, never edits your shell startup files, and
@@ -11,7 +11,7 @@
 # (auto|pipx|uv|venv). PLUMBDOCTOR_INSTALL_DRY_RUN=1 prints the plan only.
 set -eu
 
-REPO="${PLUMBDOCTOR_REPO:-stepan4002/plumbdoctor}"
+REPO="${PLUMBDOCTOR_REPO:-plumbnote/plumbdoctor}"
 REF="${PLUMBDOCTOR_REF:-main}"
 ASSET_URL="${PLUMBDOCTOR_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBDOCTOR_SOURCE:-}"

@@ -39,7 +39,7 @@ The desktop UI uses `PySide6-Essentials` only. Do not add Qt WebEngine, Qt Addon
 
 ## Screenshots
 
-If you change the UI, regenerate the README screenshots (offscreen, synthetic data):
+If you change the UI, regenerate the README screenshots (offscreen, from the bundled example):
 
 ```sh
 python scripts/capture_screenshots.py

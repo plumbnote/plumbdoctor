@@ -48,7 +48,7 @@ def test_gui_trace_argument_picks_first_existing_trace(tmp_path):
 @pytest.mark.parametrize("name", ["install.sh", "install.ps1"])
 def test_installers_target_this_repo_with_the_gui_extra(name):
     text = (ROOT / name).read_text(encoding="utf-8")
-    assert "stepan4002/plumbdoctor" in text
+    assert "plumbnote/plumbdoctor" in text
     assert "plumbdoctor[gui] @" in text
     assert "3, 11" in text  # same floor as requires-python
 

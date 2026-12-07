@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: How do I…? (quick start)
-    url: https://github.com/stepan4002/plumbdoctor#quick-start
+    url: https://github.com/plumbnote/plumbdoctor#quick-start
     about: Start with the README quick start and CLI reference.
   - name: Security vulnerability
-    url: https://github.com/stepan4002/plumbdoctor/security/advisories/new
+    url: https://github.com/plumbnote/plumbdoctor/security/advisories/new
     about: Report privately via a GitHub Security Advisory. Do not open a public issue.

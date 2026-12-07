@@ -6,15 +6,36 @@ Security fixes go to the current `main` branch. Release tags use `v*`.
 
 ## Reporting a vulnerability
 
-Open a private GitHub security advisory on [stepan4002/plumbdoctor](https://github.com/stepan4002/plumbdoctor/security/advisories/new). Do not include live API keys, customer traces, or other secrets in the report.
+Open a private GitHub security advisory on [plumbnote/plumbdoctor](https://github.com/plumbnote/plumbdoctor/security/advisories/new). Do not include live API keys, customer traces, or other secrets in the report.
 
 ## Secrets
 
 PlumbDoctor reads `~/.plumbnote/providers.json` (or `$PLUMBNOTE_HOME/providers.json`). That file may name a provider and set `"secret": "keyring"`. The API key itself belongs in the OS keyring under service `plumbnote`, with the username equal to the provider id.
 
-Never write API keys into `providers.json`, `settings.json`, QSettings, logs, exceptions, reports, or tests. The diagnosis UI shows a redacted trace. The optional AI hook sends only the redacted diagnosis.
+Never write API keys into `providers.json`, `settings.json`, QSettings, logs, exceptions, reports, or tests.
 
-HTML report export escapes text so a trace value cannot become a `<script>` tag. Markdown export escapes characters that would change the report structure.
+## Trace files are untrusted input
+
+- Files over 50 MB or nested more than 100 levels are refused before they are processed.
+- Every field is type-checked. A malformed file ends with one error line (CLI exit code 2) or a warning dialog, never a traceback.
+- Nothing in a trace is executed, and no trace content is used to build a file path. Reports are written only to the path you choose.
+
+## Redaction
+
+Display, CLI output, reports and the AI payload go through the same redaction:
+
+- values under sensitive key names (`password`, `token`, `apiKey`, `accessToken`, `clientSecret`, `authorization`, `cookie`, `credentials`, `private_key`, card and SSN fields, and similar);
+- secret-shaped text inside any other value: `Bearer` / `Basic` tokens, JWTs, common key prefixes (`sk-`, `ghp_`, `xoxb-`, `AKIA`, `AIza`), `user:password@` in URLs and secret query parameters.
+
+Redaction is best effort. It does not mask personal data (names, e-mail addresses), and it cannot recognize a secret with no known shape stored under an ordinary key. Read a report before you share it. **Show secrets** in the app reveals raw values on screen only; exports stay redacted.
+
+## Reports
+
+HTML reports escape every value and carry a Content-Security-Policy of `default-src 'none'`, so a trace value cannot become markup or load anything. Markdown reports escape characters that would change the report structure. There is no CSV export.
+
+## AI hook
+
+Off unless you enable a provider in `providers.json` and store its key in the OS keyring. Before every request the app shows the destination URL and the exact payload and sends only if you confirm. The payload is the redacted diagnosis: step names, field names and recorded error text, never field values. Requests go over HTTPS only (plain HTTP only to a local Ollama), never follow redirects, and error messages never contain the key. The CLI never calls a provider.
 
 ## Desktop surface
 

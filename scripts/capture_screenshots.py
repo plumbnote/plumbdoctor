@@ -62,8 +62,6 @@ def main() -> int:
         (widget or win).grab().save(str(out / f"{name}.png"))
         print(f"wrote {out / name}.png")
 
-    shot("empty")
-
     win.evidence_page.load_baseline("n8n-crm-sync-ok.json")
     win.load_file("n8n-crm-sync-failed.json")
     shot("trace")
