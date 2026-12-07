@@ -70,7 +70,8 @@ def test_error_text_and_step_names_are_scrubbed_in_cli_output_and_reports(tmp_pa
 
 
 def test_scrub_text_leaves_plain_prose_alone():
-    plain = "Basic plan renewed; token count 12; see https://example.test/a?page=2"
+    plain = ("Basic authentication required; Bearer authorization missing; "
+             "token count 12; see https://example.test/a?page=2")
     assert scrub_text(plain) == plain
 
 

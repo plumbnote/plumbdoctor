@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -208,9 +210,6 @@ class RepairPage(QWidget):
         return self._regressions
 
     def _on_replay_clicked(self) -> None:
-        from PySide6.QtWidgets import QApplication
-        from PySide6.QtCore import Qt
-
         choose = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
         if not self._regressions or choose:
             path, _ = QFileDialog.getOpenFileName(

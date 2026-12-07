@@ -164,6 +164,7 @@ def diagnose(failed_envelope, baseline_envelope=None, count_status=True):
                 if required not in inputs
                 # inferred contract and the good run lacked it too: an optional reference
                 and not (inferred and baseline_inputs is not None
+                         and baseline_step.get("name") == step.get("name")
                          and required not in baseline_inputs)
             ]
             if missing:

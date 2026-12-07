@@ -190,3 +190,12 @@ def test_run_option_selects_a_run(capsys):
     assert main(["diagnose", str(N8N_REGRESSIONS), "--run", "2"]) == 0
     assert main(["diagnose", str(N8N_REGRESSIONS), "--run", "3"]) == 2
     assert "--run must be between 1 and 2" in capsys.readouterr().err
+
+
+def test_baseline_with_other_step_names_does_not_hide_a_missing_field():
+    failed = load_trace(N8N_FAILED)
+    renamed = load_trace(N8N_OK)
+    for step in renamed["steps"]:
+        step["name"] = "old " + step["name"]
+        step["inputs"] = {}
+    assert diagnose(failed, renamed)["missing_fields"] == ["email", "phone"]

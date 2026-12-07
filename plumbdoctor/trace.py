@@ -24,7 +24,8 @@ _SENSITIVE_SUFFIXES = ("token", "secret", "password", "passwd", "apikey")
 # Secrets inside string values, whatever the key is called. Best effort: these
 # are the well-known shapes, not every possible credential.
 _VALUE_PATTERNS = [
-    (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}", re.I), r"\1 [REDACTED]"),
+    (re.compile(r"\b(Bearer|Basic)\s+(?:(?=[^ ]*[0-9])[A-Za-z0-9._~+/=-]{8,}"
+                r"|[A-Za-z0-9._~+/=-]{20,})", re.I), r"\1 [REDACTED]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"), "[REDACTED]"),
     (re.compile(r"\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}"), "[REDACTED]"),
     (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"

@@ -53,11 +53,9 @@ def verify(failed_envelope, mappings, regressions, baseline=None):
         before_ok = check(reg)["ok"]
         after_ok = check(apply_mapping(reg, mappings))["ok"]
         conflict = any(
-            source in step["inputs"]
-            and target in step["inputs"]
-            and step["inputs"][source] != step["inputs"][target]
+            source in inputs and target in inputs and inputs[source] != inputs[target]
             for source, target in mappings
-            for step in reg["steps"]
+            for inputs in (step.get("inputs", {}) for step in reg["steps"])
         )
         if conflict:
             outcome = "conflict: source and target both present with different values"

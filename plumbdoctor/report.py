@@ -156,8 +156,13 @@ def _html(report):
     tags = {"p": "p", "li": "li", "quote": "pre"}
     for title, body in _sections(report):
         parts.append(f"<h2>{_esc(title)}</h2>")
-        for kind, text in body:
-            parts.append(f"<{tags[kind]}>{_esc(text)}</{tags[kind]}>")
+        in_list = False
+        for kind, text in body + [("p", None)]:  # the sentinel closes an open list
+            if (kind == "li") != in_list:
+                in_list = kind == "li"
+                parts.append("<ul>" if in_list else "</ul>")
+            if text is not None:
+                parts.append(f"<{tags[kind]}>{_esc(text)}</{tags[kind]}>")
     parts.append("</body></html>")
     return "\n".join(parts) + "\n"
 
