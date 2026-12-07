@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QTableWidget,
@@ -18,37 +17,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbdoctor.diagnose import diagnose
-from plumbdoctor.repair import apply_mapping, load_regressions, verify
-from plumbdoctor.trace import redact_trace
-
-
-def _call_write_report(payload: dict, path: str) -> None:
-    """Write a JSON or Markdown report using plumbdoctor.report.write_report."""
-    try:
-        from plumbdoctor.report import write_report
-
-        write_report(payload, path)
-    except (ImportError, AttributeError):
-        # Fallback only if core report.py has not been merged yet.
-        p = Path(path)
-        if p.suffix.lower() in (".md", ".markdown"):
-            diagnosis = payload.get("diagnosis") or {}
-            ver = payload.get("verify") or {}
-            lines = [
-                "# PlumbDoctor Report",
-                "",
-                f"- Trace: `{payload.get('trace_path') or ''}`",
-                f"- Baseline: `{payload.get('baseline_path') or ''}`",
-                f"- Broken step: `{diagnosis.get('step_name')}`",
-                f"- Missing field: `{diagnosis.get('missing_field')}`",
-                f"- Mapping: `{payload.get('mapping')}`",
-                f"- Verify passed: `{ver.get('passed')}`",
-            ]
-            content = "\n".join(lines) + "\n"
-        else:
-            content = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
-        p.write_text(content, encoding="utf-8")
+from plumbdoctor.gui.trace_page import TRACE_FILTER, plain_label
+from plumbdoctor.repair import (
+    SIMULATION_NOTE,
+    apply_mapping,
+    load_regressions,
+    verify,
+    verify_notes,
+)
+from plumbdoctor.report import write_report
+from plumbdoctor.trace import redact, redact_trace
 
 
 class RepairPage(QWidget):
@@ -60,6 +38,7 @@ class RepairPage(QWidget):
         self._raw_envelope: dict | None = None
         self._redacted_envelope: dict | None = None
         self._diagnosis: dict | None = None
+        self._baseline: dict | None = None
         self._trace_path = ""
         self._baseline_path = ""
         self._ai_result: dict | None = None
@@ -74,40 +53,53 @@ class RepairPage(QWidget):
         layout.setSpacing(12)
 
         top = QHBoxLayout()
-        self._mapping_label = QLabel("Selected mapping: (none)")
-        self._mapping_label.setObjectName("mapping-label")
+        self._mapping_label = plain_label("Selected mapping: (none)", "mapping-label")
         top.addWidget(self._mapping_label, 1)
 
-        self._apply_btn = QPushButton("Apply mapping")
+        self._apply_btn = QPushButton("Simulate mapping")
         self._apply_btn.setObjectName("apply-mapping")
+        self._apply_btn.setToolTip(
+            "Apply the mapping to a copy of the failed run and re-check its inputs"
+        )
         self._apply_btn.clicked.connect(self.apply_selected_mapping)
         top.addWidget(self._apply_btn)
 
-        self._replay_btn = QPushButton("Replay regressions")
+        self._replay_btn = QPushButton("Check regression runs…")
         self._replay_btn.setObjectName("replay")
+        self._replay_btn.setToolTip(
+            "Apply the same mapping to copies of other recorded runs. "
+            "Shift-click to choose a different file."
+        )
         self._replay_btn.clicked.connect(self._on_replay_clicked)
         top.addWidget(self._replay_btn)
 
         self._badge = QLabel("Pending")
         self._badge.setObjectName("repair-badge")
+        self._badge.setToolTip("Result of the simulation, not of a real run")
         top.addWidget(self._badge)
 
         layout.addLayout(top)
 
-        layout.addWidget(self._section_label("Repaired trace preview (redacted)"))
+        self._notes = plain_label(SIMULATION_NOTE, "repair-notes")
+        layout.addWidget(self._notes)
+
+        layout.addWidget(self._section_label(
+            "Failed run after the mapping (redacted copy, your workflow is untouched)"
+        ))
         self._preview = QPlainTextEdit()
         self._preview.setObjectName("repair-preview")
         self._preview.setReadOnly(True)
         layout.addWidget(self._preview, 1)
 
-        layout.addWidget(self._section_label("Regression results"))
-        self._regression_table = QTableWidget(0, 4)
+        layout.addWidget(self._section_label("Regression runs (simulated)"))
+        self._regression_table = QTableWidget(0, 5)
         self._regression_table.setObjectName("regression-rows")
         self._regression_table.setHorizontalHeaderLabels(
-            ["Regression", "Before", "After", "Status"]
+            ["Regression", "Before", "After", "Status", "Outcome"]
         )
         header = self._regression_table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setStretchLastSection(True)
         layout.addWidget(self._regression_table, 1)
 
         export_row = QHBoxLayout()
@@ -143,17 +135,16 @@ class RepairPage(QWidget):
         trace_path: str = "",
         baseline_path: str = "",
         ai_result: dict | None = None,
+        baseline: dict | None = None,
     ) -> None:
-        """Set active trace and diagnosis context."""
+        """Set active trace and diagnosis context. baseline is a good run, if any."""
+        self._baseline = baseline
         self._raw_envelope = raw_envelope
         self._redacted_envelope = redacted_envelope
         self._diagnosis = diagnosis
         self._trace_path = trace_path
         self._baseline_path = baseline_path
         self._ai_result = ai_result
-        self._repaired_envelope = None
-        self._verify_result = None
-
         candidates = diagnosis.get("candidates", []) if diagnosis else []
         if candidates:
             first = candidates[0]
@@ -162,8 +153,14 @@ class RepairPage(QWidget):
             self._selected_mapping = None
             self._mapping_label.setText("Selected mapping: (none)")
 
+        self._clear_result()
+
+    def _clear_result(self) -> None:
+        self._repaired_envelope = None
+        self._verify_result = None
         self._preview.setPlainText("")
         self._regression_table.setRowCount(0)
+        self._notes.setText(SIMULATION_NOTE)
         self._set_badge("Pending", "")
 
     def set_ai_result(self, ai_result: dict | None) -> None:
@@ -173,11 +170,7 @@ class RepairPage(QWidget):
         new_mapping = (source, target)
         if self._selected_mapping != new_mapping:
             self._selected_mapping = new_mapping
-            self._repaired_envelope = None
-            self._verify_result = None
-            self._preview.setPlainText("")
-            self._regression_table.setRowCount(0)
-            self._set_badge("Pending", "")
+            self._clear_result()
         self._mapping_label.setText(f"Selected mapping: {source} -> {target}")
 
     def _active_mappings(self) -> list[tuple[str, str]]:
@@ -189,16 +182,24 @@ class RepairPage(QWidget):
             return None
         mappings = self._active_mappings()
         self._repaired_envelope = apply_mapping(self._raw_envelope, mappings)
-        repaired_diag = diagnose(self._repaired_envelope)
         redacted_preview = redact_trace(self._repaired_envelope)
         self._preview.setPlainText(
             json.dumps(redacted_preview, indent=2, ensure_ascii=False)
         )
-        if repaired_diag.get("ok"):
-            self._set_badge("Pass", "pass")
-        else:
-            self._set_badge("Fail", "fail")
+        self._show_result(verify(self._raw_envelope, mappings, [], self._baseline))
         return self._repaired_envelope
+
+    def _show_result(self, result: dict) -> None:
+        passed = bool(result.get("passed"))
+        self._set_badge("Pass" if passed else "Fail", "pass" if passed else "fail")
+        notes = verify_notes(redact(result))
+        after = result["diagnosis"]
+        if not after.get("ok"):
+            notes.insert(0, redact(
+                f"After the mapping, step \"{after.get('step_name')}\" still misses "
+                f"\"{after.get('missing_field')}\"."
+            ))
+        self._notes.setText("\n".join(notes))
 
     def load_regressions_file(self, path: str) -> list:
         """Load regression fixtures from path."""
@@ -207,16 +208,23 @@ class RepairPage(QWidget):
         return self._regressions
 
     def _on_replay_clicked(self) -> None:
-        if not self._regressions:
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import Qt
+
+        choose = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if not self._regressions or choose:
             path, _ = QFileDialog.getOpenFileName(
-                self,
-                "Choose regression fixture",
-                "",
-                "JSON files (*.json)",
+                self, "Choose regression runs (other recorded runs)", "", TRACE_FILTER
             )
             if not path:
                 return
-            self.load_regressions_file(path)
+            try:
+                self.load_regressions_file(path)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(
+                    self, "PlumbDoctor", f"Could not open these regression runs.\n\n{exc}"
+                )
+                return
         self.replay()
 
     def replay_with_file(self, path: str) -> dict | None:
@@ -225,15 +233,13 @@ class RepairPage(QWidget):
         return self.replay()
 
     def replay(self) -> dict | None:
-        """Run verify() on the raw envelope with the selected mapping and regressions."""
+        """Simulate the selected mapping on the failed run and the regression runs."""
         if self._raw_envelope is None:
             return None
         mappings = self._active_mappings()
-        result = verify(self._raw_envelope, mappings, self._regressions)
+        result = verify(self._raw_envelope, mappings, self._regressions, self._baseline)
         self._verify_result = result
-
-        passed = bool(result.get("passed"))
-        self._set_badge("Pass" if passed else "Fail", "pass" if passed else "fail")
+        self._show_result(result)
 
         self._regression_table.setRowCount(0)
         for reg in result.get("regressions", []):
@@ -250,6 +256,9 @@ class RepairPage(QWidget):
             )
             self._regression_table.setItem(
                 row_idx, 3, QTableWidgetItem("Pass" if reg.get("ok") else "Fail")
+            )
+            self._regression_table.setItem(
+                row_idx, 4, QTableWidgetItem(str(reg.get("outcome", "")))
             )
 
         return result
@@ -278,7 +287,16 @@ class RepairPage(QWidget):
 
     def export_report(self, path: str) -> None:
         """Export the report payload via write_report."""
-        _call_write_report(self.build_report_payload(), str(path))
+        write_report(self.build_report_payload(), str(path))
+
+    def _export_to(self, path: str) -> None:
+        """Export to a path the user picked; a failed write shows a message."""
+        try:
+            self.export_report(path)
+        except OSError as exc:
+            QMessageBox.warning(
+                self, "PlumbDoctor", f"Could not write the report.\n\n{exc}"
+            )
 
     def _export_json_dialog(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
@@ -288,7 +306,7 @@ class RepairPage(QWidget):
             "JSON (*.json)",
         )
         if path:
-            self.export_report(path)
+            self._export_to(path)
 
     def _export_markdown_dialog(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
@@ -298,7 +316,7 @@ class RepairPage(QWidget):
             "Markdown (*.md *.markdown)",
         )
         if path:
-            self.export_report(path)
+            self._export_to(path)
 
     def _export_html_dialog(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
@@ -308,4 +326,4 @@ class RepairPage(QWidget):
             "HTML (*.html *.htm)",
         )
         if path:
-            self.export_report(path)
+            self._export_to(path)

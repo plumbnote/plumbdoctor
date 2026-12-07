@@ -23,6 +23,7 @@ THEMES = {
         "pass_fg": "#7dcea0",
         "fail_bg": "#4a1515",
         "fail_fg": "#f28b82",
+        "warn_fg": "#f6c177",
         "scroll": "#2a2f38",
     },
     "light": {
@@ -41,6 +42,7 @@ THEMES = {
         "pass_fg": "#2e7d32",
         "fail_bg": "#ffebee",
         "fail_fg": "#c62828",
+        "warn_fg": "#8a5a00",
         "scroll": "#e0e3e7",
     },
 }
@@ -202,6 +204,32 @@ QFrame#timeline-row {{
 QWidget#timeline-row QLabel#step-name,
 QFrame#timeline-row QLabel#step-name {{
     font-weight: 600;
+}}
+
+QLabel#step-number,
+QLabel#step-status,
+QLabel#step-duration,
+QLabel#repair-notes {{
+    color: {t["fg_muted"]};
+}}
+
+QLabel#step-status[status="ok"],
+QLabel#finding-confirmed {{
+    color: {t["pass_fg"]};
+}}
+
+QLabel#step-status[status="failed"] {{
+    color: {t["fail_fg"]};
+    font-weight: 700;
+}}
+
+QLabel#finding-inferred {{
+    color: {t["warn_fg"]};
+}}
+
+QLabel#inspector-step-name {{
+    font-weight: 700;
+    font-size: 14px;
 }}
 
 QTableWidget {{

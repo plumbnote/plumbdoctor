@@ -1,4 +1,4 @@
-"""Render README screenshots of the PlumbDoctor desktop app with synthetic data.
+"""Render README screenshots of the PlumbDoctor desktop app from the bundled n8n example.
 
     python scripts/capture_screenshots.py [--out docs/screenshots] [--theme dark|light]
 
@@ -9,8 +9,8 @@ Runs fully offscreen in a temporary directory: it never reads your real
 from __future__ import annotations
 
 import argparse
-import json
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -29,19 +29,6 @@ from plumbdoctor.gui.main_window import MainWindow  # noqa: E402
 from plumbdoctor.gui.theme import THEME_KEY, build_stylesheet  # noqa: E402
 
 
-def _steps(contact: dict) -> list[dict]:
-    return [
-        {"name": "Webhook received", "required": ["event_id"],
-         "inputs": {"event_id": "evt_8812", "api_key": "sk-demo-not-a-real-key"}, "aliases": {}},
-        {"name": "Load record", "required": ["id"], "inputs": {"id": 317, "source": "crm"}, "aliases": {}},
-        {"name": "Normalize contact", "required": ["name"],
-         "inputs": {"name": "Ada Lovelace", "country": "GB"}, "aliases": {}},
-        {"name": "Sync customer", "required": ["email"], "inputs": contact,
-         "aliases": {"email": "contact_email"}},
-        {"name": "Send welcome email", "required": ["template"], "inputs": {"template": "welcome-v2"}, "aliases": {}},
-    ]
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
@@ -52,9 +39,8 @@ def main() -> int:
 
     work = Path(tempfile.mkdtemp(prefix="plumbdoctor-shots-"))
     os.chdir(work)  # relative paths keep the machine's username out of the images
-    Path("failed-run.json").write_text(json.dumps(_steps({"contact_email": "ada@example.test"})), "utf-8")
-    Path("last-good-run.json").write_text(json.dumps(_steps({"email": "ada@example.test"})), "utf-8")
-    Path("regressions.json").write_text(json.dumps(_steps({"email": "grace@example.test"})), "utf-8")
+    for example in (ROOT / "plumbdoctor" / "examples").glob("n8n-*.json"):
+        shutil.copy(example, example.name)
 
     app = QApplication.instance() or QApplication(["plumbdoctor-screenshots"])
     families = set(QFontDatabase.families())
@@ -76,8 +62,10 @@ def main() -> int:
         (widget or win).grab().save(str(out / f"{name}.png"))
         print(f"wrote {out / name}.png")
 
-    win.evidence_page.load_baseline("last-good-run.json")
-    win.load_file("failed-run.json")
+    shot("empty")
+
+    win.evidence_page.load_baseline("n8n-crm-sync-ok.json")
+    win.load_file("n8n-crm-sync-failed.json")
     shot("trace")
 
     win.show_page(1)
@@ -85,7 +73,7 @@ def main() -> int:
 
     win.show_page(2)
     win.repair_page.findChild(QPushButton, "apply-mapping").click()
-    win.repair_page.load_regressions_file("regressions.json")
+    win.repair_page.load_regressions_file("n8n-crm-sync-regressions.json")
     win.repair_page.findChild(QPushButton, "replay").click()
     shot("repair")
 

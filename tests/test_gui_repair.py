@@ -235,3 +235,78 @@ def test_changing_mapping_clears_stale_verify_result(
     assert reg_table.rowCount() == 0
     assert main_window.repair_page.build_report_payload()["verify"] is None
 
+
+
+def test_open_example_runs_the_whole_journey(main_window, qt_app, tmp_path):
+    from PySide6.QtCore import Qt
+
+    main_window.trace_page.findChild(QPushButton, "open-example").click()
+    qt_app.processEvents()
+
+    # Trace: the importer was recognized and the broken step is marked.
+    assert "n8n execution" in main_window.trace_page._path_label.text()
+    broken = main_window.trace_page.findChild(QWidget, "broken-step")
+    shown = " ".join(label.text() for label in broken.findChildren(QLabel))
+    assert "Add Mailchimp subscriber" in shown and "missing: email" in shown
+    assert "[INFERRED]" in main_window.trace_page.inspector_text()
+
+    # Evidence: confirmed facts and inferred causes are told apart.
+    findings = main_window.evidence_page.findings_text().splitlines()
+    assert [line.split("]")[0] for line in findings] == [
+        "[CONFIRMED", "[CONFIRMED", "[CONFIRMED", "[INFERRED", "[INFERRED",
+    ]
+    assert main_window.evidence_page.selected_candidate() == ("contact_email", "email")
+
+    # Repair: simulated on the failed run and both bundled regression runs.
+    main_window.repair_page.findChild(QPushButton, "replay").click()
+    qt_app.processEvents()
+    assert main_window.repair_page.findChild(QLabel, "repair-badge").text() == "Pass"
+    table = main_window.repair_page.findChild(QTableWidget, "regression-rows")
+    assert [table.item(row, 4).text() for row in range(table.rowCount())] == [
+        "fixed by the mapping", "inputs already satisfied",
+    ]
+    notes = main_window.repair_page.findChild(QLabel, "repair-notes")
+    assert "No workflow was re-run" in notes.text()
+    assert notes.textFormat() == Qt.TextFormat.PlainText
+
+    out = tmp_path / "example.html"
+    main_window.repair_page.export_report(str(out))
+    assert "CONFIRMED: Step 4" in out.read_text(encoding="utf-8")
+
+
+def test_bad_file_from_the_dialog_warns_and_keeps_the_current_trace(
+    main_window, qt_app, tmp_path, monkeypatch
+):
+    from PySide6.QtWidgets import QMessageBox
+
+    warnings = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda parent, title, text: warnings.append(text)
+    )
+    main_window.load_file(str(DEMO_FIXTURE))
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"steps": 5', encoding="utf-8")
+
+    main_window.trace_page.open_path(str(bad))
+    main_window.trace_page.open_path(str(tmp_path / "missing.json"))
+
+    assert len(warnings) == 2 and "Could not open this trace" in warnings[0]
+    assert str(DEMO_FIXTURE) in main_window.trace_page._path_label.text()
+    assert main_window.findChild(QWidget, "broken-step") is not None
+
+
+def test_html_in_a_trace_is_shown_as_text(main_window, qt_app, tmp_path):
+    from PySide6.QtCore import Qt
+
+    hostile = tmp_path / "hostile.json"
+    hostile.write_text(json.dumps([{
+        "name": "<img src='file:///c:/x.png'><b>bold</b>", "required": ["<i>f</i>"],
+        "inputs": {"<u>k</u>": "<a href='https://evil.example.test'>click</a>"},
+    }]), encoding="utf-8")
+    main_window.load_file(str(hostile))
+    qt_app.processEvents()
+
+    labels = main_window.trace_page.findChildren(QLabel)
+    with_markup = [label for label in labels if "<" in label.text()]
+    assert with_markup
+    assert all(label.textFormat() == Qt.TextFormat.PlainText for label in with_markup)
