@@ -194,13 +194,27 @@ class RepairPage(QWidget):
         mappings = self._active_mappings()
         self._repaired_envelope = apply_mapping(self._raw_envelope, mappings)
         redacted_preview = redact_trace(self._repaired_envelope)
-        self._preview.setPlainText(
-            json.dumps(redacted_preview, indent=2, ensure_ascii=False)
-        )
+        text = json.dumps(redacted_preview, indent=2, ensure_ascii=False)
+        self._preview.setPlainText(text)
+        self._scroll_preview_to_repair(text, mappings)
         # Stored so an export shows the result the badge shows.
         self._verify_result = verify(self._raw_envelope, mappings, [], self._baseline)
         self._show_result(self._verify_result)
         return self._repaired_envelope
+
+    def _scroll_preview_to_repair(self, text: str, mappings: list[tuple[str, str]]) -> None:
+        """Show the mapped field in the broken step, not the top of a long trace."""
+        step_name = (self._diagnosis or {}).get("step_name")
+        if not mappings or not step_name:
+            return
+        start = text.find(f'"name": {json.dumps(step_name, ensure_ascii=False)}')
+        pos = text.find(f"{json.dumps(mappings[0][1], ensure_ascii=False)}: ", max(start, 0))
+        if start < 0 or pos < 0:
+            return
+        cursor = self._preview.textCursor()
+        cursor.setPosition(pos)
+        self._preview.setTextCursor(cursor)
+        self._preview.centerCursor()
 
     def _show_result(self, result: dict) -> None:
         passed = bool(result.get("passed"))
