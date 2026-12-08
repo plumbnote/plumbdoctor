@@ -221,7 +221,7 @@ def test_demo_default_report_is_a_fresh_file_each_run(capsys):
     paths = []
     for _ in range(2):
         assert main(["demo"]) == 0
-        line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("Written to "))
+        line = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("Written to "))
         paths.append(Path(line[len("Written to "):]))
     try:
         assert paths[0] != paths[1]

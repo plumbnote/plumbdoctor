@@ -7,7 +7,6 @@ import sys
 import tempfile
 import unittest
 
-from plumbdoctor.diagnose import diagnose
 from plumbdoctor.repair import (
     apply_mapping,
     verify,
