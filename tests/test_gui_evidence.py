@@ -123,6 +123,16 @@ def test_evidence_redacts_secrets_in_panes(evidence_page, qt_app, tmp_path):
     assert baseline_secret not in baseline_text
 
 
+def wait_until(qt_app, condition, timeout=5.0):
+    import time
+
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, "timed out"
+        qt_app.processEvents()
+        time.sleep(0.01)
+
+
 def test_ask_ai_not_configured_shows_error_no_crash(
     evidence_page, qt_app, monkeypatch
 ):
@@ -130,7 +140,7 @@ def test_ask_ai_not_configured_shows_error_no_crash(
     evidence_page.set_context(raw, redact_trace(raw), diagnose(raw))
 
     fake_ai = types.ModuleType("plumbdoctor.ai")
-    fake_ai.diagnose_with_ai = lambda failed, baseline, diagnosis, home=None: {
+    fake_ai.diagnose_with_ai = lambda diagnosis, home=None, request=None: {
         "available": False,
         "provider": None,
         "text": "",
@@ -154,7 +164,7 @@ def test_ask_ai_available_displays_response(evidence_page, qt_app, monkeypatch):
     evidence_page.set_context(raw, redact_trace(raw), diagnose(raw))
 
     fake_ai = types.ModuleType("plumbdoctor.ai")
-    fake_ai.diagnose_with_ai = lambda failed, baseline, diagnosis, home=None: {
+    fake_ai.diagnose_with_ai = lambda diagnosis, home=None, request=None: {
         "available": True,
         "provider": "openai",
         "text": "Map contact_email to email.",
@@ -170,7 +180,7 @@ def test_ask_ai_available_displays_response(evidence_page, qt_app, monkeypatch):
     btn = evidence_page.findChild(QPushButton, "ask-ai")
     assert btn is not None
     btn.click()
-    qt_app.processEvents()
+    wait_until(qt_app, lambda: not evidence_page.is_waiting_for_ai())
 
     output = evidence_page.findChild(QLabel, "ai-output")
     assert output is not None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
@@ -23,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from plumbdoctor.diagnose import REASONS, diagnose, format_findings
 from plumbdoctor.gui.trace_page import TRACE_FILTER, plain_label
-from plumbdoctor.trace import load_trace, redact, redact_trace
+from plumbdoctor.trace import load_document, redact, redact_trace
 
 
 class EvidencePage(QWidget):
@@ -32,6 +34,7 @@ class EvidencePage(QWidget):
     candidate_selected = Signal(str, str)
     baseline_changed = Signal(str, object, object)
     ai_result_changed = Signal(object)
+    _ai_finished = Signal(int, object)  # (request number, result), from the worker thread
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -44,6 +47,8 @@ class EvidencePage(QWidget):
         self._diagnosis: dict | None = None
         self._trace_path = ""
         self._ai_result: dict | None = None
+        self._ai_request_number = 0  # a result for an older number is dropped
+        self._ai_finished.connect(self._on_ai_finished)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
@@ -67,6 +72,15 @@ class EvidencePage(QWidget):
         )
         self._ask_ai_btn.clicked.connect(self._on_ask_ai_clicked)
         toolbar.addWidget(self._ask_ai_btn)
+
+        self._stop_ai_btn = QPushButton("Stop waiting")
+        self._stop_ai_btn.setObjectName("stop-ai")
+        self._stop_ai_btn.setToolTip(
+            "Stop waiting for the AI answer. A request already sent may still reach the provider."
+        )
+        self._stop_ai_btn.clicked.connect(self.stop_waiting_for_ai)
+        self._stop_ai_btn.setVisible(False)
+        toolbar.addWidget(self._stop_ai_btn)
 
         layout.addLayout(toolbar)
 
@@ -155,6 +169,10 @@ class EvidencePage(QWidget):
         else:
             self._diagnosis = diagnosis
         self._ai_result = None
+        if self.is_waiting_for_ai():
+            self._ai_request_number += 1  # an answer about the previous trace is dropped
+            self._ask_ai_btn.setEnabled(True)
+            self._stop_ai_btn.setVisible(False)
         self._ai_output.setText("")
         self._refresh_panes()
         self._refresh_candidates()
@@ -166,7 +184,19 @@ class EvidencePage(QWidget):
         if not path:
             return
         try:
-            self.load_baseline(path)
+            runs = load_document(path)
+            run = 0
+            if len(runs) > 1:
+                labels = [f"Run {i + 1}" + (f": {r['steps'][0].get('name', '')}" if r["steps"] else "")
+                          for i, r in enumerate(runs)]
+                label, ok = QInputDialog.getItem(
+                    self, "Choose the baseline run",
+                    "This file holds several runs. Which one worked?", labels, 0, False,
+                )
+                if not ok:
+                    return
+                run = labels.index(label)
+            self.load_baseline(path, run)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(
                 self, "PlumbDoctor", f"Could not open this baseline.\n\n{exc}"
@@ -175,13 +205,15 @@ class EvidencePage(QWidget):
     def baseline_envelope(self) -> dict | None:
         return self._baseline_raw
 
-    def load_baseline(self, path: str) -> None:
-        """Load a baseline trace and re-diagnose on the raw envelopes."""
+    def load_baseline(self, path: str, run: int = 0) -> None:
+        """Load run `run` (0-based) of a baseline file and re-diagnose on the raw envelopes."""
         path = str(path)
-        self._baseline_raw = load_trace(path)  # raise before any state changes
+        runs = load_document(path)  # raise before any state changes
+        self._baseline_raw = runs[run]
         self._baseline_path = path
         self._baseline_redacted = redact_trace(self._baseline_raw)
-        self._baseline_label.setText(Path(path).name)
+        suffix = f" (run {run + 1} of {len(runs)})" if len(runs) > 1 else ""
+        self._baseline_label.setText(f"Baseline: {Path(path).name}{suffix}")
 
         if self._raw_envelope is not None:
             self._diagnosis = diagnose(self._raw_envelope, self._baseline_raw)
@@ -193,6 +225,13 @@ class EvidencePage(QWidget):
             self._baseline_raw,
             self._diagnosis,
         )
+
+    def clear_baseline(self) -> None:
+        """Forget the baseline: it belongs to the trace it was chosen for."""
+        self._baseline_raw = self._baseline_redacted = None
+        self._baseline_path = ""
+        self._baseline_label.setText("No baseline selected")
+        self._refresh_panes()
 
     def _refresh_panes(self) -> None:
         step_index = (
@@ -309,7 +348,8 @@ class EvidencePage(QWidget):
             f"Send the redacted diagnosis to {request['provider']}?\n\n"
             f"Destination: {request['url']}\nModel: {request['model']}\n\n"
             "Only the text under \"Show Details\" is sent: step names, field names "
-            "and recorded error text, with secrets masked. Field values are not sent. "
+            "and the recorded error text. Error text can contain values from your "
+            "data; secrets are masked, personal data is not. Read it before you send. "
             "Your provider may bill you for the request."
         )
         box.setDetailedText(request["payload"])
@@ -325,34 +365,57 @@ class EvidencePage(QWidget):
             return
         from plumbdoctor.ai import describe_request
 
-        request = describe_request(self._diagnosis)
-        if request is None:
-            # No dialog was shown, so nothing may be sent: do not call ask_ai.
-            self._show_ai_result(
-                {"available": False, "provider": None, "text": "", "error": "not configured"}
-            )
+        request = describe_request(self._diagnosis) or {"error": "not configured"}
+        if request.get("error"):
+            # No dialog was shown, so nothing may be sent. The error says what to fix.
+            self._show_ai_result({"available": False, "provider": request.get("provider"),
+                                  "text": "", "error": request["error"]})
         elif self._confirm_ai(request):
-            self.ask_ai()
+            self._start_ai(request)
+
+    def _start_ai(self, request: dict) -> None:
+        """Send the confirmed request on a worker thread so the window stays responsive."""
+        from plumbdoctor.ai import diagnose_with_ai
+
+        self._ai_request_number += 1
+        number, diagnosis = self._ai_request_number, self._diagnosis
+        self._ask_ai_btn.setEnabled(False)
+        self._stop_ai_btn.setVisible(True)
+        self._ai_output.setText(f"Waiting for {request['provider']}…")
+
+        def work() -> None:
+            try:
+                result = diagnose_with_ai(diagnosis, request=request)
+            except Exception:  # never let a worker die silently
+                result = {"available": False, "provider": request["provider"],
+                          "text": "", "error": "request failed"}
+            self._ai_finished.emit(number, result)  # queued to the UI thread
+
+        threading.Thread(target=work, name="plumbdoctor-ai", daemon=True).start()
+
+    def is_waiting_for_ai(self) -> bool:
+        return not self._ask_ai_btn.isEnabled()
+
+    def stop_waiting_for_ai(self) -> None:
+        """Drop the pending answer. The request may already have reached the provider."""
+        self._ai_request_number += 1
+        self._ask_ai_btn.setEnabled(True)
+        self._stop_ai_btn.setVisible(False)
+        self._ai_output.setText("Stopped waiting for the AI answer. A request already "
+                                "sent may still reach the provider.")
+
+    def _on_ai_finished(self, number: int, result: dict) -> None:
+        if number != self._ai_request_number:
+            return  # stopped, or the trace changed since
+        self._ask_ai_btn.setEnabled(True)
+        self._stop_ai_btn.setVisible(False)
+        self._show_ai_result(result)
 
     def ask_ai(self) -> dict:
-        """Call diagnose_with_ai and display its response or error without crashing.
-
-        Sends immediately: the button goes through _on_ask_ai_clicked for consent.
-        """
-        if self._raw_envelope is None or self._diagnosis is None:
-            result = {
-                "available": False,
-                "provider": None,
-                "text": "",
-                "error": "No trace loaded",
-            }
-        else:
-            from plumbdoctor.ai import diagnose_with_ai
-
-            result = diagnose_with_ai(
-                self._raw_envelope, self._baseline_raw, self._diagnosis
-            )
-        return self._show_ai_result(result)
+        """Report that there is nothing to ask about. Requests go through the
+        Ask AI button, which asks for consent and sends on a worker thread."""
+        return self._show_ai_result({"available": False, "provider": None, "text": "",
+                                     "error": "No trace loaded"})
 
     def _show_ai_result(self, result: dict) -> dict:
         self._ai_result = result
@@ -366,7 +429,7 @@ class EvidencePage(QWidget):
             error = result.get("error") or "not configured"
             self._ai_output.setText(
                 f"AI unavailable: {error}. This step is optional; see the README "
-                "section \"Optional AI hook\" to set a provider up."
+                "section \"Optional AI hook\"."
             )
 
         self.ai_result_changed.emit(result)
