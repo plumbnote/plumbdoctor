@@ -119,13 +119,18 @@ def verify_notes(result):
             "still missing an input afterwards or already holds both fields with "
             "different values (a conflict). A run that worked cannot fail any other way."
         )
-    unchecked = sum(1 for reg in regressions if reg.get("checked") is False)
+    unchecked = unchecked_count(result)
     if unchecked:
         notes.append(
             f"{unchecked} regression run(s) were not checked: the tool does not declare "
             "required inputs and the run recorded no error. Give a baseline run to compare them."
         )
     return notes
+
+
+def unchecked_count(result):
+    """How many regression runs had nothing to check against (they do not fail a pass)."""
+    return sum(1 for reg in result.get("regressions") or [] if reg.get("checked") is False)
 
 
 def regression_verdict(reg):
@@ -137,7 +142,10 @@ def regression_verdict(reg):
 
 def format_verify(result):
     """Format a VerifyResult as a string with a trailing newline."""
-    lines = [("Repair verified" if result["passed"] else "Repair rejected") + " (simulated)"]
+    heading = ("Repair verified" if result["passed"] else "Repair rejected") + " (simulated)"
+    if unchecked_count(result):
+        heading += f"; {unchecked_count(result)} regression run(s) not checked"
+    lines = [heading]
     # The step walk is noise here: the verdict and what is still missing matter.
     lines.append(format_diagnosis(dict(result["diagnosis"], inspected_steps=[])).rstrip("\n"))
 

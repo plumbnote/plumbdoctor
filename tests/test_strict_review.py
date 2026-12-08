@@ -92,6 +92,18 @@ def test_regression_without_error_or_baseline_is_not_checked():
     assert "Regression 1 not checked" in text and "were not checked" in text
 
 
+def test_a_pass_with_unchecked_regressions_says_so_in_text_and_report():
+    from plumbdoctor.report import _verify_lines
+
+    failed = {"steps": [{"name": "s", "status": "failed", "required": ["email"],
+                         "inputs": {"contact_email": "a@b"}}]}
+    unchecked = {"contract": "inferred", "steps": [{"name": "s", "inputs": {"contact_email": "a@b"}}]}
+    result = verify(failed, [("contact_email", "email")], [unchecked])
+    assert result["passed"] and result["regressions"][0]["checked"] is False  # result and exit code unchanged
+    assert "Repair verified (simulated); 1 regression run(s) not checked" in format_verify(result)
+    assert "1 regression run(s) not checked" in _verify_lines(result)[0][1]
+
+
 def test_regression_with_baseline_is_compared_against_it():
     failed = load_document(N8N_FAILED)[0]
     baseline = load_document(N8N_OK)[0]

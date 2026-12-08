@@ -33,6 +33,7 @@ Security
 - `report` and `import` refuse an `--out` that is one of their input files. `demo` writes its default report to a fresh private temp file.
 
 Fixed
+- `verify` no longer prints a bare "Repair verified" or "Result: Pass" when some regression runs were not checked; the heading and the report now say how many (the pass/fail result and the exit code are unchanged).
 - A bad file picked in an Open dialog showed nothing; it now shows a warning and keeps the current trace.
 - A baseline step is only used as evidence when it has the same name as the failed step.
 - An n8n execution that failed as a whole (timeout, crash) is reported as failed even when no node recorded an error. Fields behind a fallback (`$json.a || $json.b`) are no longer treated as required.
