@@ -26,10 +26,10 @@ def write(tmp_path, name, value):
 @pytest.mark.parametrize("value", [
     [], {"steps": []}, {"messages": [{"role": "user", "content": "hi"}]},
 ])
-def test_empty_trace_exits_3_not_0(tmp_path, capsys, value):
+def test_empty_trace_exits_2_not_0(tmp_path, capsys, value):
     path = write(tmp_path, "empty.json", value)
     for command in (["diagnose", path], ["timeline", path], ["verify", path, "--map", "a=b"]):
-        assert main(command) == 3, command
+        assert main(command) == 2, command
         err = capsys.readouterr().err
         assert "has no steps" in err and err.count("\n") == 1
 
@@ -37,7 +37,7 @@ def test_empty_trace_exits_3_not_0(tmp_path, capsys, value):
 def test_empty_regression_run_is_refused_too(tmp_path, capsys):
     path = write(tmp_path, "regs.json", {"runs": [[{"name": "a"}], []]})
     assert main(["verify", "demo/fixture.json", "--map", "contact_email=email",
-                 "--regression", path]) == 3
+                 "--regression", path]) == 2
     assert "run 2 of the trace has no steps" in capsys.readouterr().err
 
 
@@ -47,7 +47,7 @@ def test_empty_regression_run_is_refused_too(tmp_path, capsys):
 def test_subcommand_help_exits_0(capsys, args):
     assert main(args) == 0
     out = capsys.readouterr().out
-    assert out.startswith("usage:") and "exit codes:" in out and "3  the trace has no steps" in out
+    assert out.startswith("usage:") and "exit codes" in out and "2    could not do it" in out
 
 
 # PD-18, PD-19, PD-38: errors name the real problem.
@@ -92,16 +92,22 @@ def test_regression_without_error_or_baseline_is_not_checked():
     assert "Regression 1 not checked" in text and "were not checked" in text
 
 
-def test_a_pass_with_unchecked_regressions_says_so_in_text_and_report():
+def test_unchecked_regressions_do_not_verify_a_repair_and_say_so():
     from plumbdoctor.report import _verify_lines
 
     failed = {"steps": [{"name": "s", "status": "failed", "required": ["email"],
                          "inputs": {"contact_email": "a@b"}}]}
     unchecked = {"contract": "inferred", "steps": [{"name": "s", "inputs": {"contact_email": "a@b"}}]}
     result = verify(failed, [("contact_email", "email")], [unchecked])
-    assert result["passed"] and result["regressions"][0]["checked"] is False  # result and exit code unchanged
-    assert "Repair verified (simulated); 1 regression run(s) not checked" in format_verify(result)
+    assert not result["passed"] and result["regressions"][0]["checked"] is False
+    assert "Repair not verified (simulated); 1 regression run(s) not checked" in format_verify(result)
     assert "1 regression run(s) not checked" in _verify_lines(result)[0][1]
+    # and the CLI exits 1, never 0, for it
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        f, r = write(Path(d), "f.json", failed), write(Path(d), "r.json", unchecked)
+        assert main(["verify", f, "--map", "contact_email=email", "--regression", r]) == 1
 
 
 def test_regression_with_baseline_is_compared_against_it():

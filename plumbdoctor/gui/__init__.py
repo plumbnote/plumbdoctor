@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> int:
         if not (exc.name or "").startswith("PySide6"):
             raise
         _report_missing_gui()
-        return 1
+        return 2
     return _main(argv)
 
 

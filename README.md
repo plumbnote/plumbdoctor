@@ -255,13 +255,23 @@ plumbdoctor --help | --version
 - `diagnose` prints the failure report, or JSON with `--format json`. Exit `1` when broken.
   `--baseline-run N` picks the good run in a baseline file that holds several.
 - `verify` simulates `--map SOURCE=TARGET` pairs on the failed run and on `--regression` runs.
-  Exit `1` when rejected.
+  Exit `1` when rejected, or when some regression runs could not be checked (not verified).
 - `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
 - `--run N` picks a run in a file that holds several (default: the first).
-- Exit `2` means the command line or the file was wrong; the message says which.
-- Exit `3` means the trace has no steps (an empty or truncated export): there is nothing to
-  diagnose, and it is never reported as healthy.
+- Exit `2` means the command line or the file was wrong, or the trace has no steps (an empty
+  or truncated export, never reported as healthy); the message says which.
 - `--help` works after any command.
+
+Exit codes, the same in every Plumb app:
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | The check ran and found something (a broken handoff, a rejected or unconfirmed repair, a failed gate). |
+| 2 | Could not do it: wrong command line, or bad, missing, empty or corrupt input, an unknown app, or the operation or fetch failed. |
+| 3 | PlumbGate only: the call is held for approval. |
+| 4 | PlumbGate only: the call is denied. |
+| 130 | Interrupted (Ctrl+C). |
 
 The CLI uses only the Python standard library, so installing without the `[gui]` extra stays
 dependency-free for servers and CI.
@@ -356,7 +366,7 @@ the small step format above. See [What it reads](#what-it-reads).
 **Does "Repair verified" mean my workflow is fixed?** No. It means the mapping fills the missing
 input in the recorded runs you gave it. You still make the change in your tool and run it.
 
-**Can I use it in CI?** Yes. `plumbdoctor diagnose` exits `1` on a broken run, `3` on an empty
+**Can I use it in CI?** Yes. `plumbdoctor diagnose` exits `1` on a broken run, `2` on an empty
 trace, and
 `--format json` gives a machine-readable report.
 

@@ -2,6 +2,9 @@
 
 ## 1.2.0 (unreleased: not tagged or published; the latest release is v1.1.0)
 
+Upgrade notes (breaking)
+- Exit codes now follow the table shared by all Plumb apps (README, "CLI reference"). An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `2` (was `1`), and `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified.
+
 Added
 - Import n8n executions, Airflow task-instance lists (task states only) and OpenAI-style tool-call transcripts. The format is detected from the file. See `docs/IMPORT-FORMATS.md`. Make and Zapier are documented as unsupported.
 - Steps can carry `status`, `error`, `started_at` and `duration_ms`. A recorded error is part of the diagnosis.
@@ -11,7 +14,7 @@ Added
 - Regression runs may be any supported file, including several runs in one file.
 
 Changed
-- An empty run (`[]`, `{"steps": []}`, a transcript with no tool calls) is refused with exit code 3 instead of being reported as healthy.
+- An empty run (`[]`, `{"steps": []}`, a transcript with no tool calls) is refused with exit code 2 instead of being reported as healthy.
 - Regression checks say what they cannot see: under an inferred contract (n8n) with no baseline, a regression run with no recorded error is "not checked"; with a baseline every step is compared with it. Regressions are numbered from 1.
 - Ask AI and the sidebar pick the same provider, and an unavailable AI hook says what to fix. A local Ollama needs no key. Ask AI no longer freezes the window, and it sends exactly what you confirmed.
 - Opening your own trace after **Open example** clears the example's baseline and regression runs. Regression runs have a visible chooser.
@@ -33,7 +36,7 @@ Security
 - `report` and `import` refuse an `--out` that is one of their input files. `demo` writes its default report to a fresh private temp file.
 
 Fixed
-- `verify` no longer prints a bare "Repair verified" or "Result: Pass" when some regression runs were not checked; the heading and the report now say how many (the pass/fail result and the exit code are unchanged).
+- `verify` no longer prints a bare "Repair verified" or "Result: Pass" when some regression runs were not checked; the heading and the report now say how many, and the repair counts as not verified (exit 1).
 - A bad file picked in an Open dialog showed nothing; it now shows a warning and keeps the current trace.
 - A baseline step is only used as evidence when it has the same name as the failed step.
 - An n8n execution that failed as a whole (timeout, crash) is reported as failed even when no node recorded an error. Fields behind a fallback (`$json.a || $json.b`) are no longer treated as required.

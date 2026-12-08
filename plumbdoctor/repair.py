@@ -71,7 +71,7 @@ def verify(failed_envelope, mappings, regressions, baseline=None):
             outcome = "still missing an input"
         else:
             outcome = "inputs already satisfied" if before_ok else "fixed by the mapping"
-        reg_ok = after_ok and not conflict
+        reg_ok = checked and after_ok and not conflict  # an unchecked run cannot confirm a repair
         regression_results.append({
             "index": i,
             "checked": checked,
@@ -123,7 +123,8 @@ def verify_notes(result):
     if unchecked:
         notes.append(
             f"{unchecked} regression run(s) were not checked: the tool does not declare "
-            "required inputs and the run recorded no error. Give a baseline run to compare them."
+            "required inputs and the run recorded no error, so the repair is not verified (exit 1). "
+            "Give a baseline run to compare them."
         )
     return notes
 
@@ -142,9 +143,16 @@ def regression_verdict(reg):
 
 def format_verify(result):
     """Format a VerifyResult as a string with a trailing newline."""
-    heading = ("Repair verified" if result["passed"] else "Repair rejected") + " (simulated)"
-    if unchecked_count(result):
-        heading += f"; {unchecked_count(result)} regression run(s) not checked"
+    unchecked = unchecked_count(result)
+    if result["passed"]:
+        word = "Repair verified"
+    elif unchecked and result["diagnosis"]["ok"] and all(r["ok"] or r["checked"] is False for r in result["regressions"]):
+        word = "Repair not verified"  # nothing failed, but some runs could not be checked
+    else:
+        word = "Repair rejected"
+    heading = word + " (simulated)"
+    if unchecked:
+        heading += f"; {unchecked} regression run(s) not checked"
     lines = [heading]
     # The step walk is noise here: the verdict and what is still missing matter.
     lines.append(format_diagnosis(dict(result["diagnosis"], inspected_steps=[])).rstrip("\n"))

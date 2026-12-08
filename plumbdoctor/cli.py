@@ -23,7 +23,7 @@ commands:
   diagnose TRACE [--baseline PATH] [--format text|json]
                                                  report the first broken step
   verify TRACE --map SOURCE=TARGET [--map ...] [--baseline PATH] [--regression PATH ...]
-                                                 simulate a mapping on recorded runs (exit 1 if rejected)
+                                                 simulate a mapping on recorded runs (exit 1 if rejected or not verified)
   report TRACE --out PATH [--baseline PATH] [--map SOURCE=TARGET ...] [--regression PATH ...]
                                                  write a .json, .md or .html report
 
@@ -35,11 +35,13 @@ several runs, --run N picks one and --baseline-run N picks the baseline run
 Regression runs: a mapping only adds fields, so a regression run fails only
 when it stays broken or conflicts with the mapping.
 
-exit codes:
-  0  no broken handoff / repair verified
-  1  broken handoff found / repair rejected
-  2  the command line or a file is wrong (the message says which)
-  3  the trace has no steps: an empty or truncated export, nothing to diagnose
+exit codes (shared by all Plumb apps):
+  0    success: no broken handoff / repair verified
+  1    the check ran and found something: broken handoff / repair rejected, or not
+       verified because some regression runs could not be checked
+  2    could not do it: wrong command line, or a bad, missing, empty (no steps) or
+       corrupt file (the message says which)
+  130  interrupted
 
 Nothing is sent anywhere and no workflow is re-run: verify applies the mapping
 to a copy of the recorded step inputs.
@@ -172,7 +174,7 @@ def main(argv=None):
         message = str(e)
     except EmptyTraceError as e:
         print(f"error: {e}", file=sys.stderr)
-        return 3
+        return 2
     except FileNotFoundError as e:
         message = f"file not found: {e.filename}"
     except OSError as e:
