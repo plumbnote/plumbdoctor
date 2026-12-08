@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0 (unreleased: not tagged or published; the latest release is v1.1.0)
 
 Added
 - Import n8n executions, Airflow task-instance lists (task states only) and OpenAI-style tool-call transcripts. The format is detected from the file. See `docs/IMPORT-FORMATS.md`. Make and Zapier are documented as unsupported.
@@ -11,6 +11,13 @@ Added
 - Regression runs may be any supported file, including several runs in one file.
 
 Changed
+- An empty run (`[]`, `{"steps": []}`, a transcript with no tool calls) is refused with exit code 3 instead of being reported as healthy.
+- Regression checks say what they cannot see: under an inferred contract (n8n) with no baseline, a regression run with no recorded error is "not checked"; with a baseline every step is compared with it. Regressions are numbered from 1.
+- Ask AI and the sidebar pick the same provider, and an unavailable AI hook says what to fix. A local Ollama needs no key. Ask AI no longer freezes the window, and it sends exactly what you confirmed.
+- Opening your own trace after **Open example** clears the example's baseline and regression runs. Regression runs have a visible chooser.
+- `--help` works on every subcommand; `--baseline-run N`; reports refuse extensions other than `.json`, `.md`, `.html`; clearer errors for a folder as TRACE or an `--out` folder that does not exist.
+- Keyboard: visible focus ring, timeline rows reachable and selectable with the keyboard; higher-contrast light accent.
+- `demo/run.py` runs the real engine. The Windows build bundles `keyring`.
 - Repair verification is described as what it is: a simulation on recorded step inputs. Nothing is re-run. Output says so, and says when a recorded error cannot be re-checked.
 - A regression run now passes when the mapping fixes it or leaves it satisfied, and fails when it stays broken or when the run holds both fields with different values (a conflict). Before, a run already broken before the mapping always failed, and no healthy run could ever fail, so the check did not depend on the mapping.
 - When a step misses several inputs, the diagnosis names the one with the strongest candidate and lists the others.
@@ -31,7 +38,7 @@ Fixed
 - An n8n execution that failed as a whole (timeout, crash) is reported as failed even when no node recorded an error. Fields behind a fallback (`$json.a || $json.b`) are no longer treated as required.
 - A paged Airflow export that holds only some of the task instances carries a "Partial export" warning.
 
-## 1.1.1
+## 1.1.1 (never released: no tag or release exists; the fix ships in 1.2.0)
 
 - Fixed: `plumbdoctor-gui TRACE` with an unreadable or malformed trace crashed at startup; it now opens and shows a warning.
 

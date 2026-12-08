@@ -16,6 +16,13 @@ runs** before you touch production.
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+> **Version note.** This README describes `main`, which is **1.2.0, not released yet**. The
+> latest release is **[v1.1.0](https://github.com/plumbnote/plumbdoctor/releases/tag/v1.1.0)**.
+> It does **not** have: `plumbdoctor demo`, `timeline`, `report`, `--run`, the n8n / Airflow /
+> tool-call importers, **Open example**, CONFIRMED / INFERRED labels or repair notes. The
+> Windows zip on the Releases page is v1.1.0. The install commands below install `main`.
+> Items marked *(1.2.0)* below are in `main` only.
+
 [Try the demo](#try-it-in-one-command) · [Install](#install-one-line) · [What it reads](#what-it-reads) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
 
 ![PlumbDoctor desktop app: the broken step highlighted in the execution timeline](docs/screenshots/trace.png)
@@ -38,14 +45,14 @@ PlumbDoctor does that walk for you, and it does it without sending your data any
 | Separates what the trace **confirms** from what is **inferred** | ✗ | ✗ | **✓** |
 | Ranks candidate field mappings (alias, baseline value, name similarity) | ✗ | ✗ | **✓** |
 | Compares the failed run with a last-known-good run | manual | ✗ | **✓** |
-| Checks a fix against other recorded runs before you ship it | ✗ | risky | **✓** (simulated) |
+| Re-checks a mapping on other recorded runs: flags runs it leaves broken or conflicts with | ✗ | risky | **✓** (simulated) |
 | Masks passwords, tokens and API keys before display or export | ✗ | ✗ | **✓** |
 | Runs locally, no account, no cloud, standard-library CLI | ✓ | ✗ | **✓** |
 
 For people who maintain automations: n8n workflows, Airflow DAGs, agent tool pipelines and
 home-grown ETL.
 
-## Try it in one command
+## Try it in one command *(1.2.0)*
 
 ```sh
 pip install "plumbdoctor @ https://github.com/plumbnote/plumbdoctor/archive/main.tar.gz"
@@ -78,14 +85,16 @@ Map contact_email -> email (baseline_value, score 80)
 
 == 4. Simulate the repair on the failed run and 2 regression runs
 Repair verified (simulated)
-Regression 0 passed: fixed by the mapping
-Regression 1 passed: inputs already satisfied
+No broken handoff
+Regression 1 passed: fixed by the mapping
+Regression 2 passed: inputs already satisfied
 Simulation only: the mapping was applied to a copy of the recorded step inputs. No workflow was re-run.
+...
 ```
 
 In the desktop app the same journey is one click: **Open example** on the Trace page.
 
-## What it reads
+## What it reads *(importers: 1.2.0)*
 
 | Source | What you give it | What you get |
 |---|---|---|
@@ -109,8 +118,10 @@ export shapes with synthetic data, not captured from live instances.
 - 🧪 **Evidence ranking.** Candidate mappings scored by declared alias (100), matching value in a
   baseline run (80), name similarity (60) and unmapped keys (40), each with a plain reason.
 - 🔁 **Repair simulation.** Apply a mapping to a *copy* of the failed run and of other recorded
-  runs. Each run reports `fixed`, `already satisfied`, `still missing` or `conflict`. Nothing is
-  re-run and the original trace is never modified.
+  runs. Each run reports `fixed`, `already satisfied`, `still missing`, `conflict` or `not
+  checked`. A mapping only adds fields, so a regression run can only fail by staying broken or by
+  a conflict: this catches a mapping that does not generalise, not every way a change can break
+  a run. Nothing is re-run and the original trace is never modified.
 - 🔒 **Redaction by default.** Sensitive keys (`password`, `accessToken`, `cookie`, …) and
   secret-shaped values (bearer tokens, JWTs, key prefixes, URL credentials) show as `[REDACTED]`.
   Exports, CLI output and the AI hook only ever see redacted data.
@@ -140,7 +151,9 @@ The installers use **pipx** if you have it, then **uv**, then a private virtual 
 They need Python 3.11+, never ask for admin rights or `sudo`, and never run a downloaded binary.
 On Windows they also add a **PlumbDoctor** Start Menu shortcut.
 
-Pin a release tag with `PLUMBDOCTOR_REF=v1.1.0` (or `-Ref v1.1.0` when you run the `.ps1` file directly).
+By default the installers install the `main` branch (unreleased 1.2.0, as described here). Pin
+the latest release with `PLUMBDOCTOR_REF=v1.1.0` (or `-Ref v1.1.0` when you run the `.ps1` file
+directly); v1.1.0 lacks the features marked *(1.2.0)*.
 Read either script before piping it to a shell if you prefer. They are short.
 
 <details>
@@ -155,7 +168,8 @@ uv tool install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/arc
 
 **Windows app, no Python needed:** download `plumbdoctor-windows-x64.zip` from the
 [latest release](https://github.com/plumbnote/plumbdoctor/releases/latest), unzip it, and run
-`plumbdoctor-gui.exe`. Check the download against `SHA256SUMS.txt`.
+`plumbdoctor-gui.exe`. Check the download against `SHA256SUMS.txt`. That zip is **v1.1.0**, not
+the 1.2.0 described here; the exe is not code-signed, so Windows SmartScreen may warn.
 
 **From source:**
 
@@ -229,7 +243,7 @@ Window size and splitter positions are remembered between sessions.
 plumbdoctor demo     [--out PATH]
 plumbdoctor import   TRACE [--out PATH]
 plumbdoctor timeline TRACE
-plumbdoctor diagnose TRACE [--baseline PATH] [--format text|json]
+plumbdoctor diagnose TRACE [--baseline PATH [--baseline-run N]] [--format text|json]
 plumbdoctor verify   TRACE --map SOURCE=TARGET [--map ...] [--baseline PATH] [--regression PATH ...]
 plumbdoctor report   TRACE --out PATH [--baseline PATH] [--map ...] [--regression PATH ...]
 plumbdoctor --help | --version
@@ -239,11 +253,15 @@ plumbdoctor --help | --version
 - `import` converts a supported export to the step format and prints it redacted (`--out` writes it).
 - `timeline` lists the steps in execution order with status and duration.
 - `diagnose` prints the failure report, or JSON with `--format json`. Exit `1` when broken.
+  `--baseline-run N` picks the good run in a baseline file that holds several.
 - `verify` simulates `--map SOURCE=TARGET` pairs on the failed run and on `--regression` runs.
   Exit `1` when rejected.
 - `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
 - `--run N` picks a run in a file that holds several (default: the first).
 - Exit `2` means the command line or the file was wrong; the message says which.
+- Exit `3` means the trace has no steps (an empty or truncated export): there is nothing to
+  diagnose, and it is never reported as healthy.
+- `--help` works after any command.
 
 The CLI uses only the Python standard library, so installing without the `[gui]` extra stays
 dependency-free for servers and CI.
@@ -269,6 +287,10 @@ list of runs, and `.jsonl` files with one run per line. Files over 50 MB are ref
 
 ## What it does not do
 
+- **The regression check is narrow.** A mapping only adds fields, so a regression run fails only
+  when it is still missing an input or holds both fields with different values. For n8n runs,
+  give a baseline: without one, a regression run with no recorded error cannot be checked and is
+  reported as `not checked`.
 - **It does not re-run your workflow.** "Repair simulation" copies the recorded step inputs,
   applies the field mapping, and re-checks which inputs are present. It does not call your
   automation tool, recompute a step's output, or prove that the real run will succeed. A recorded
@@ -276,8 +298,9 @@ list of runs, and `.jsonl` files with one run per line. Files over 50 MB are ref
 - **A repair is a field mapping**, nothing else. A failure with another cause (a timeout, an
   expired credential, a wrong value) gets a diagnosis that points at the failing step and says
   the cause is not in the trace.
-- **n8n input checks are inferred** from `$json.field` expressions, because n8n does not declare
-  required inputs. Only the first item a node received is checked. Give a baseline run so fields
+- **n8n input checks are inferred** from `$json.field` and `$input.item.json.field`
+  expressions, because n8n does not declare required inputs. References to another node's
+  output (`$('Node')...`) are not checked. Only the first item a node received is checked. Give a baseline run so fields
   the good run also lacked are treated as optional.
 - **Redaction is best effort.** It masks secrets by key name and by well-known value shapes. It
   does not mask personal data such as names or e-mail addresses, and it cannot know a secret
@@ -286,13 +309,15 @@ list of runs, and `.jsonl` files with one run per line. Files over 50 MB are ref
 
 ## Optional AI hook (PlumbCenter providers)
 
-PlumbDoctor reads the same provider file as [PlumbCenter](https://plumbnote.com):
+PlumbDoctor reads the same provider file as [PlumbCenter](https://github.com/plumbnote/plumbcenter):
 **`~/.plumbnote/providers.json`** (Windows: `%USERPROFILE%\.plumbnote\providers.json`). Set
 **`PLUMBNOTE_HOME`** to use a different directory.
 
 Never put API keys in `providers.json`. For an enabled provider, set **`"secret": "keyring"`** and
-store the key in the **OS keyring** (service **`plumbnote`**, username = provider id). Supported
-provider ids: `openai`, `groq`, `openrouter`, `ollama`, `z.ai` and `zai`.
+store the key in the **OS keyring** (service **`plumbnote`**, username = provider id). On
+Windows, a key PlumbCenter saved as a DPAPI-encrypted file `secrets\<provider id>.bin` next to
+`providers.json` is read too. A local Ollama (`http://localhost:11434/v1`) needs no key.
+Supported provider ids: `openai`, `groq`, `openrouter`, `ollama`, `z.ai` and `zai`.
 
 ```json
 {
@@ -311,15 +336,18 @@ provider ids: `openai`, `groq`, `openrouter`, `ollama`, `z.ai` and `zai`.
 
 The AI hook is **off until you configure it**, and even then nothing is sent until you click
 **Ask AI** and confirm a dialog that shows the destination URL and the exact payload. It sends
-**only the redacted diagnosis** (step names, field names and recorded error text; never field
-values). The answer is shown as an unverified, inferred suggestion. The CLI never calls a
-provider. Install the keyring extra with `pip install "plumbdoctor[gui,ai]"`.
+**only the redacted diagnosis**: step names, field names and the recorded error text. Error text
+can contain values from your data (a database error often quotes the value): secrets are masked,
+personal data is not, so read the payload before you send it. If the AI hook is not usable, the
+app says what to fix. The answer is shown as an unverified, inferred suggestion. The CLI never
+calls a provider. PlumbDoctor is not on PyPI yet, so install the keyring extra from GitHub:
+`pip install "plumbdoctor[gui,ai] @ git+https://github.com/plumbnote/plumbdoctor"`.
 
 ## FAQ
 
 **Does PlumbDoctor upload my traces?** No. Everything runs locally. The only network call is the
 optional AI hook, which you configure yourself, which asks before every request, and which only
-receives the redacted diagnosis.
+receives the redacted diagnosis (which includes the recorded error text).
 
 **Which automation tools does it support?** n8n executions, Airflow task-instance lists (states
 only) and OpenAI-style tool-call transcripts are read directly. Anything else needs converting to
@@ -328,7 +356,8 @@ the small step format above. See [What it reads](#what-it-reads).
 **Does "Repair verified" mean my workflow is fixed?** No. It means the mapping fills the missing
 input in the recorded runs you gave it. You still make the change in your tool and run it.
 
-**Can I use it in CI?** Yes. `plumbdoctor diagnose` exits `1` on a broken run and
+**Can I use it in CI?** Yes. `plumbdoctor diagnose` exits `1` on a broken run, `3` on an empty
+trace, and
 `--format json` gives a machine-readable report.
 
 **Why a desktop app instead of a web UI?** Traces often hold customer data. A native app with no
