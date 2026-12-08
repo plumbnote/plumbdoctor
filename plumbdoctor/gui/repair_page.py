@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from PySide6.QtCore import Qt
+from pathlib import Path
+
 from PySide6.QtWidgets import (
-    QApplication,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -24,6 +24,7 @@ from plumbdoctor.repair import (
     SIMULATION_NOTE,
     apply_mapping,
     load_regressions,
+    regression_verdict,
     verify,
     verify_notes,
 )
@@ -66,14 +67,19 @@ class RepairPage(QWidget):
         self._apply_btn.clicked.connect(self.apply_selected_mapping)
         top.addWidget(self._apply_btn)
 
-        self._replay_btn = QPushButton("Check regression runs…")
+        self._replay_btn = QPushButton("Check regression runs")
         self._replay_btn.setObjectName("replay")
         self._replay_btn.setToolTip(
             "Apply the same mapping to copies of other recorded runs. "
-            "Shift-click to choose a different file."
+            "Asks for a file when none is loaded."
         )
         self._replay_btn.clicked.connect(self._on_replay_clicked)
         top.addWidget(self._replay_btn)
+
+        self._choose_regressions_btn = QPushButton("Choose regression runs…")
+        self._choose_regressions_btn.setObjectName("choose-regressions")
+        self._choose_regressions_btn.clicked.connect(self.choose_regressions)
+        top.addWidget(self._choose_regressions_btn)
 
         self._badge = QLabel("Pending")
         self._badge.setObjectName("repair-badge")
@@ -84,6 +90,9 @@ class RepairPage(QWidget):
 
         self._notes = plain_label(SIMULATION_NOTE, "repair-notes")
         layout.addWidget(self._notes)
+
+        self._regressions_label = plain_label("Regression runs: none loaded", "regressions-label")
+        layout.addWidget(self._regressions_label)
 
         layout.addWidget(self._section_label(
             "Failed run after the mapping (redacted copy, your workflow is untouched)"
@@ -188,7 +197,9 @@ class RepairPage(QWidget):
         self._preview.setPlainText(
             json.dumps(redacted_preview, indent=2, ensure_ascii=False)
         )
-        self._show_result(verify(self._raw_envelope, mappings, [], self._baseline))
+        # Stored so an export shows the result the badge shows.
+        self._verify_result = verify(self._raw_envelope, mappings, [], self._baseline)
+        self._show_result(self._verify_result)
         return self._repaired_envelope
 
     def _show_result(self, result: dict) -> None:
@@ -205,31 +216,40 @@ class RepairPage(QWidget):
 
     def load_regressions_file(self, path: str) -> list:
         """Load regression fixtures from path."""
+        regressions = load_regressions(str(path))  # raise before any state changes
         self._regressions_path = str(path)
-        self._regressions = load_regressions(self._regressions_path)
+        self._regressions = regressions
+        self._regressions_label.setText(
+            f"Regression runs: {Path(path).name} ({len(regressions)} run(s))"
+        )
         return self._regressions
 
-    def _on_replay_clicked(self) -> None:
-        choose = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)
-        if not self._regressions or choose:
-            path, _ = QFileDialog.getOpenFileName(
-                self, "Choose regression runs (other recorded runs)", "", TRACE_FILTER
-            )
-            if not path:
-                return
-            try:
-                self.load_regressions_file(path)
-            except (OSError, ValueError) as exc:
-                QMessageBox.warning(
-                    self, "PlumbDoctor", f"Could not open these regression runs.\n\n{exc}"
-                )
-                return
-        self.replay()
+    def clear_regressions(self) -> None:
+        """Forget the regression runs: they belong to the trace they were chosen for."""
+        self._regressions = []
+        self._regressions_path = ""
+        self._regressions_label.setText("Regression runs: none loaded")
+        self._clear_result()
 
-    def replay_with_file(self, path: str) -> dict | None:
-        """Load regressions from path and verify immediately."""
-        self.load_regressions_file(path)
-        return self.replay()
+    def choose_regressions(self) -> bool:
+        """Ask for a regression file. True when one was loaded."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose regression runs (other recorded runs)", "", TRACE_FILTER
+        )
+        if not path:
+            return False
+        try:
+            self.load_regressions_file(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "PlumbDoctor", f"Could not open these regression runs.\n\n{exc}"
+            )
+            return False
+        return True
+
+    def _on_replay_clicked(self) -> None:
+        if self._regressions or self.choose_regressions():
+            self.replay()
 
     def replay(self) -> dict | None:
         """Simulate the selected mapping on the failed run and the regression runs."""
@@ -245,7 +265,7 @@ class RepairPage(QWidget):
             row_idx = self._regression_table.rowCount()
             self._regression_table.insertRow(row_idx)
             self._regression_table.setItem(
-                row_idx, 0, QTableWidgetItem(f"Regression {reg.get('index', row_idx)}")
+                row_idx, 0, QTableWidgetItem(f"Regression {reg.get('index', row_idx) + 1}")
             )
             self._regression_table.setItem(
                 row_idx, 1, QTableWidgetItem("Pass" if reg.get("before_ok") else "Fail")
@@ -254,7 +274,9 @@ class RepairPage(QWidget):
                 row_idx, 2, QTableWidgetItem("Pass" if reg.get("after_ok") else "Fail")
             )
             self._regression_table.setItem(
-                row_idx, 3, QTableWidgetItem("Pass" if reg.get("ok") else "Fail")
+                row_idx, 3, QTableWidgetItem(
+                    {"passed": "Pass", "failed": "Fail"}.get(regression_verdict(reg), "Not checked")
+                )
             )
             self._regression_table.setItem(
                 row_idx, 4, QTableWidgetItem(str(reg.get("outcome", "")))
@@ -292,7 +314,7 @@ class RepairPage(QWidget):
         """Export to a path the user picked; a failed write shows a message."""
         try:
             self.export_report(path)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             QMessageBox.warning(
                 self, "PlumbDoctor", f"Could not write the report.\n\n{exc}"
             )

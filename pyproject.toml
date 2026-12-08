@@ -41,7 +41,7 @@ dev = ["pytest>=8", "pytest-qt>=4.4", "pyinstaller>=6"]
 plumbdoctor = "plumbdoctor.cli:main"
 
 [project.gui-scripts]
-plumbdoctor-gui = "plumbdoctor.gui.app:main"
+plumbdoctor-gui = "plumbdoctor.gui:main"
 
 [tool.setuptools.packages.find]
 include = ["plumbdoctor*"]

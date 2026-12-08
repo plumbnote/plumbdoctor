@@ -52,10 +52,14 @@ class PlumbnoteSyncWatcher(QObject):
 
     def _register_paths(self) -> None:
         # Watch the parent directory only. Watching the file itself holds a
-        # Windows handle that blocks PlumbCenter's atomic os.replace.
+        # Windows handle that blocks PlumbCenter's atomic os.replace. When the
+        # folder does not exist yet, watch its nearest existing ancestor so its
+        # creation is noticed; the next reload then watches the folder itself.
         watched_dirs = set(self._watcher.directories())
         for target in (self.providers_path, self.settings_path):
             parent_dir = target.parent
+            while not parent_dir.is_dir() and parent_dir != parent_dir.parent:
+                parent_dir = parent_dir.parent
             if parent_dir.is_dir():
                 parent_str = str(parent_dir)
                 if parent_str not in watched_dirs:

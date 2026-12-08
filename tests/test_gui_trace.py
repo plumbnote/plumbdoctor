@@ -184,7 +184,7 @@ def test_theme_toggle_persists(main_window, qt_app):
     dark_qss = build_stylesheet("dark")
     light_qss = build_stylesheet("light")
     assert ACCENT in dark_qss
-    assert ACCENT in light_qss
+    assert THEMES["light"]["accent"] in light_qss  # darker accent: 3:1 contrast on light
     assert THEMES["dark"]["bg"] in dark_qss
     assert THEMES["light"]["bg"] in light_qss
 

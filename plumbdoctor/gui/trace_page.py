@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbdoctor.diagnose import diagnose, format_findings
+from plumbdoctor.diagnose import diagnose, format_duration, format_findings
 from plumbdoctor.importers import FORMAT_LABELS
 from plumbdoctor.trace import load_document, redact, redact_trace
 
@@ -43,7 +43,8 @@ def plain_label(text: str = "", name: str = "") -> QLabel:
 
 
 class _TimelineRow(QFrame):
-    """Clickable execution timeline row."""
+    """Execution timeline row: click it, or Tab to it and press Enter or Space.
+    Up and Down move between rows."""
 
     clicked = Signal(int)
 
@@ -51,10 +52,20 @@ class _TimelineRow(QFrame):
         super().__init__(parent)
         self._step_index = step_index
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         self.clicked.emit(self._step_index)
         super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        key = event.key()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.clicked.emit(self._step_index)
+        elif key in (Qt.Key.Key_Down, Qt.Key.Key_Up):
+            self.focusNextPrevChild(key == Qt.Key.Key_Down)
+        else:
+            super().keyPressEvent(event)
 
 
 class TracePage(QWidget):
@@ -300,6 +311,13 @@ class TracePage(QWidget):
             row.setObjectName("broken-step" if is_broken else "timeline-row")
             row.clicked.connect(self._on_step_selected)
 
+            status = step.get("status") or ""
+            row.setAccessibleName(
+                f"Step {index + 1}: {step.get('name') or 'unnamed'}"
+                + (f", {status}" if status else "")
+                + (", first broken handoff" if is_broken else "")
+            )
+
             row_layout = QHBoxLayout(row)
             row_layout.setContentsMargins(8, 6, 8, 6)
 
@@ -328,7 +346,7 @@ class TracePage(QWidget):
                 chip.setWordWrap(False)
                 row_layout.addWidget(chip)
             if step.get("duration_ms") is not None:
-                took = plain_label(f"{step['duration_ms']:g} ms", "step-duration")
+                took = plain_label(format_duration(step["duration_ms"]), "step-duration")
                 took.setWordWrap(False)
                 row_layout.addWidget(took)
 
@@ -378,7 +396,7 @@ class TracePage(QWidget):
         if step.get("started_at"):
             facts.append(f"Started: {step['started_at']}")
         if step.get("duration_ms") is not None:
-            facts.append(f"Took: {step['duration_ms']:g} ms")
+            facts.append(f"Took: {format_duration(step['duration_ms'])}")
         if facts:
             self._add_line("   ".join(facts))
         if step.get("error"):
@@ -416,7 +434,8 @@ class TracePage(QWidget):
         if d.get("missing_field") is not None:
             text = (
                 f"First broken handoff at step {d['step_index'] + 1} “{d.get('step_name')}”: "
-                f"missing required field “{d.get('missing_field')}”."
+                f"missing {'field it reads' if d.get('inferred_contract') else 'required field'} "
+                f"“{d.get('missing_field')}”."
             )
         else:
             text = (

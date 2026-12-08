@@ -114,7 +114,8 @@ def test_replay_failing_regression_sets_badge_fail(main_window, qt_app, tmp_path
     reg_path = tmp_path / "failing_regression.json"
     reg_path.write_text(json.dumps(failing_regression), encoding="utf-8")
 
-    main_window.repair_page.replay_with_file(str(reg_path))
+    main_window.repair_page.load_regressions_file(str(reg_path))
+    main_window.repair_page.replay()
     qt_app.processEvents()
 
     badge = main_window.repair_page.findChild(QLabel, "repair-badge")
@@ -143,7 +144,8 @@ def test_export_json_and_markdown_reports(main_window, qt_app, tmp_path):
     reg_path.write_text(json.dumps(healthy_regression), encoding="utf-8")
 
     main_window.repair_page.apply_selected_mapping()
-    main_window.repair_page.replay_with_file(str(reg_path))
+    main_window.repair_page.load_regressions_file(str(reg_path))
+    main_window.repair_page.replay()
     qt_app.processEvents()
 
     json_out = tmp_path / "report.json"
@@ -219,7 +221,8 @@ def test_changing_mapping_clears_stale_verify_result(
     reg_path = tmp_path / "reg_stale.json"
     reg_path.write_text(json.dumps(healthy_regression), encoding="utf-8")
 
-    main_window.repair_page.replay_with_file(str(reg_path))
+    main_window.repair_page.load_regressions_file(str(reg_path))
+    main_window.repair_page.replay()
     qt_app.processEvents()
 
     badge = main_window.repair_page.findChild(QLabel, "repair-badge")
