@@ -233,6 +233,7 @@ class AITests(unittest.TestCase):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 hits.append(self.path)
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))  # drain the body first
                 self.send_response(302)
                 self.send_header("Location", "/stolen")
                 self.send_header("Content-Length", "0")
