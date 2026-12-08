@@ -192,13 +192,8 @@ def _http_post(url, headers, body, timeout):
         return response.read(_MAX_RESPONSE_BYTES + 1)
 
 
-def diagnose_with_ai(failed, baseline, diagnosis, home=None):
-    """Ask the configured provider to explain a diagnosis.
-
-    Returns {"available", "provider", "text", "error"} and never raises. The
-    traces are accepted for the caller's convenience but are not transmitted;
-    only the redacted diagnosis leaves the machine.
-    """
+def _prepare(home):
+    """Return (provider_id, key, url, model) ready to send, or an error result."""
     try:
         directory = _config_dir(home)
         selected = _select_provider(directory)
@@ -223,6 +218,39 @@ def diagnose_with_ai(failed, baseline, diagnosis, home=None):
     model = settings.get("default_model")
     if not isinstance(model, str) or not model:
         return _result(provider_id, error="default_model is missing")
+    return provider_id, key, url, model
+
+
+def describe_request(diagnosis, home=None):
+    """What diagnose_with_ai would send and where, for a consent prompt.
+
+    Returns {"provider", "url", "model", "payload"}, or None when no request
+    would be made. Never returns the key.
+    """
+    prepared = _prepare(home)
+    if isinstance(prepared, dict):
+        return None
+    provider_id, _key, url, model = prepared
+    return {
+        "provider": provider_id,
+        "url": url,
+        "model": model,
+        "payload": json.dumps(redact(diagnosis), indent=2, sort_keys=True),
+    }
+
+
+def diagnose_with_ai(failed, baseline, diagnosis, home=None):
+    """Ask the configured provider to explain a diagnosis.
+
+    Returns {"available", "provider", "text", "error"} and never raises. The
+    traces are accepted for the caller's convenience but are not transmitted;
+    only the redacted diagnosis leaves the machine. Callers must get the
+    user's consent first (see describe_request): this function sends at once.
+    """
+    prepared = _prepare(home)
+    if isinstance(prepared, dict):
+        return prepared
+    provider_id, key, url, model = prepared
 
     try:
         message = json.dumps(redact(diagnosis), sort_keys=True)

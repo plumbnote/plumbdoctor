@@ -161,6 +161,10 @@ class DiagnosisTests(unittest.TestCase):
             "Missing input: email\n"
             "Observed keys: contact_email\n"
             "Candidate mapping: contact_email -> email (alias, score 100)\n"
+            '[CONFIRMED] Step 2 "Sync customer" requires input "email", which it did not '
+            "receive. Fields it received: contact_email.\n"
+            '[INFERRED] "contact_email" probably should feed "email": the step declares '
+            "this field as an alias of the missing one (score 100).\n"
         )
         self.assertEqual(output, expected)
 

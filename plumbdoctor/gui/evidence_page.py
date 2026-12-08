@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QTableWidget,
@@ -20,36 +21,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbdoctor.diagnose import diagnose
-from plumbdoctor.trace import load_trace, redact_trace
-
-
-def _load_first_run(path: str) -> dict:
-    """Load the first run from path using load_document when available."""
-    try:
-        from plumbdoctor.trace import load_document
-
-        runs = load_document(path)
-        if not runs:
-            raise ValueError("baseline file contains no runs")
-        return runs[0]
-    except (ImportError, AttributeError):
-        return load_trace(path)
-
-
-def _call_diagnose_with_ai(failed: dict, baseline: dict | None, diagnosis: dict) -> dict:
-    """Invoke plumbdoctor.ai.diagnose_with_ai, handling missing module safely."""
-    try:
-        from plumbdoctor.ai import diagnose_with_ai
-
-        return diagnose_with_ai(failed, baseline, diagnosis)
-    except (ImportError, AttributeError):
-        return {
-            "available": False,
-            "provider": None,
-            "text": "",
-            "error": "not configured",
-        }
+from plumbdoctor.diagnose import REASONS, diagnose, format_findings
+from plumbdoctor.gui.trace_page import TRACE_FILTER, plain_label
+from plumbdoctor.trace import load_trace, redact, redact_trace
 
 
 class EvidencePage(QWidget):
@@ -87,10 +61,21 @@ class EvidencePage(QWidget):
 
         self._ask_ai_btn = QPushButton("Ask AI")
         self._ask_ai_btn.setObjectName("ask-ai")
-        self._ask_ai_btn.clicked.connect(self.ask_ai)
+        self._ask_ai_btn.setToolTip(
+            "Optional. Sends the redacted diagnosis to the AI provider you configured, "
+            "after you confirm. Nothing is sent otherwise."
+        )
+        self._ask_ai_btn.clicked.connect(self._on_ask_ai_clicked)
         toolbar.addWidget(self._ask_ai_btn)
 
         layout.addLayout(toolbar)
+
+        layout.addWidget(self._section_label(
+            "Findings: CONFIRMED is read from the trace, INFERRED is reasoning to check"
+        ))
+        self._findings_box = QVBoxLayout()
+        self._findings_box.setSpacing(4)
+        layout.addLayout(self._findings_box)
 
         diff_row = QHBoxLayout()
         diff_row.setSpacing(12)
@@ -113,11 +98,13 @@ class EvidencePage(QWidget):
 
         layout.addLayout(diff_row, 1)
 
-        layout.addWidget(self._section_label("Candidate mappings"))
-        self._candidate_table = QTableWidget(0, 4)
+        layout.addWidget(self._section_label(
+            "Candidate mappings (inferred, ranked): select one, then simulate it on Repair"
+        ))
+        self._candidate_table = QTableWidget(0, 5)
         self._candidate_table.setObjectName("candidate-table")
         self._candidate_table.setHorizontalHeaderLabels(
-            ["source", "target", "reason", "score"]
+            ["source", "target", "reason", "score", "why"]
         )
         self._candidate_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -129,15 +116,14 @@ class EvidencePage(QWidget):
             QAbstractItemView.EditTrigger.NoEditTriggers
         )
         header = self._candidate_table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setStretchLastSection(True)
         self._candidate_table.itemSelectionChanged.connect(
             self._on_candidate_selection_changed
         )
         layout.addWidget(self._candidate_table, 1)
 
-        self._ai_output = QLabel("")
-        self._ai_output.setObjectName("ai-output")
-        self._ai_output.setWordWrap(True)
+        self._ai_output = plain_label(name="ai-output")
         self._ai_output.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
@@ -175,19 +161,25 @@ class EvidencePage(QWidget):
 
     def _open_baseline_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Choose baseline trace",
-            "",
-            "Trace files (*.json *.jsonl);;JSON (*.json);;JSONL (*.jsonl)",
+            self, "Choose baseline trace (a run that worked)", "", TRACE_FILTER
         )
-        if path:
+        if not path:
+            return
+        try:
             self.load_baseline(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "PlumbDoctor", f"Could not open this baseline.\n\n{exc}"
+            )
+
+    def baseline_envelope(self) -> dict | None:
+        return self._baseline_raw
 
     def load_baseline(self, path: str) -> None:
         """Load a baseline trace and re-diagnose on the raw envelopes."""
         path = str(path)
+        self._baseline_raw = load_trace(path)  # raise before any state changes
         self._baseline_path = path
-        self._baseline_raw = _load_first_run(path)
         self._baseline_redacted = redact_trace(self._baseline_raw)
         self._baseline_label.setText(Path(path).name)
 
@@ -212,8 +204,39 @@ class EvidencePage(QWidget):
         self._failed_pane.setPlainText(
             self._format_step_inputs(self._redacted_envelope, step_index)
         )
+        # The baseline step is matched the way diagnose matches it: same name first.
+        baseline_index = step_index
+        if self._baseline_redacted is not None and self._diagnosis is not None:
+            names = [s.get("name") for s in self._baseline_redacted.get("steps", [])]
+            if self._diagnosis.get("step_name") in names and (
+                step_index is None or step_index >= len(names)
+                or names[step_index] != self._diagnosis.get("step_name")
+            ):
+                baseline_index = names.index(self._diagnosis.get("step_name"))
         self._baseline_pane.setPlainText(
-            self._format_step_inputs(self._baseline_redacted, step_index)
+            self._format_step_inputs(self._baseline_redacted, baseline_index)
+        )
+        if self._diagnosis is None:
+            findings = ["Open a trace on the Trace page to see findings."]
+        elif self._diagnosis.get("ok"):
+            findings = ["No broken handoff: every step received the inputs it requires."]
+        else:
+            findings = format_findings(redact(self._diagnosis))
+        while self._findings_box.count():
+            stale = self._findings_box.takeAt(0).widget()
+            stale.setParent(None)  # deleteLater alone leaves it painted until the loop runs
+            stale.deleteLater()
+        for text in findings:
+            kind = text[1:].split("]")[0].lower() if text.startswith("[") else "none"
+            label = plain_label(text, f"finding-{kind}")
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self._findings_box.addWidget(label)
+
+    def findings_text(self) -> str:
+        """The findings as shown, one per line (for tests)."""
+        return "\n".join(
+            self._findings_box.itemAt(i).widget().text()
+            for i in range(self._findings_box.count())
         )
 
     @staticmethod
@@ -252,6 +275,9 @@ class EvidencePage(QWidget):
             self._candidate_table.setItem(
                 row_idx, 3, QTableWidgetItem(str(cand.get("score", "")))
             )
+            self._candidate_table.setItem(
+                row_idx, 4, QTableWidgetItem(REASONS.get(cand.get("reason"), ""))
+            )
         if candidates:
             self._candidate_table.selectRow(0)
 
@@ -273,8 +299,46 @@ class EvidencePage(QWidget):
             return None
         return (src_item.text(), tgt_item.text())
 
+    def _confirm_ai(self, request: dict) -> bool:
+        """Show exactly what would be sent and where. True only on an explicit yes."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Send to AI provider?")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(
+            f"Send the redacted diagnosis to {request['provider']}?\n\n"
+            f"Destination: {request['url']}\nModel: {request['model']}\n\n"
+            "Only the text under \"Show Details\" is sent: step names, field names "
+            "and recorded error text, with secrets masked. Field values are not sent. "
+            "Your provider may bill you for the request."
+        )
+        box.setDetailedText(request["payload"])
+        send = box.addButton("Send", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is send
+
+    def _on_ask_ai_clicked(self) -> None:
+        """Nothing leaves the machine unless the user confirms this request."""
+        if self._diagnosis is None:
+            self.ask_ai()  # no trace loaded: reports that, sends nothing
+            return
+        from plumbdoctor.ai import describe_request
+
+        request = describe_request(self._diagnosis)
+        if request is None:
+            # No dialog was shown, so nothing may be sent: do not call ask_ai.
+            self._show_ai_result(
+                {"available": False, "provider": None, "text": "", "error": "not configured"}
+            )
+        elif self._confirm_ai(request):
+            self.ask_ai()
+
     def ask_ai(self) -> dict:
-        """Call diagnose_with_ai and display its response or error without crashing."""
+        """Call diagnose_with_ai and display its response or error without crashing.
+
+        Sends immediately: the button goes through _on_ask_ai_clicked for consent.
+        """
         if self._raw_envelope is None or self._diagnosis is None:
             result = {
                 "available": False,
@@ -283,20 +347,27 @@ class EvidencePage(QWidget):
                 "error": "No trace loaded",
             }
         else:
-            result = _call_diagnose_with_ai(
-                self._raw_envelope,
-                self._baseline_raw,
-                self._diagnosis,
-            )
+            from plumbdoctor.ai import diagnose_with_ai
 
+            result = diagnose_with_ai(
+                self._raw_envelope, self._baseline_raw, self._diagnosis
+            )
+        return self._show_ai_result(result)
+
+    def _show_ai_result(self, result: dict) -> dict:
         self._ai_result = result
         if result.get("available"):
             provider = result.get("provider") or "AI"
             text = result.get("text") or ""
-            self._ai_output.setText(f"[{provider}] {text}")
+            self._ai_output.setText(
+                f"AI suggestion from {provider} (INFERRED, not verified): {text}"
+            )
         else:
             error = result.get("error") or "not configured"
-            self._ai_output.setText(f"AI unavailable: {error}")
+            self._ai_output.setText(
+                f"AI unavailable: {error}. This step is optional; see the README "
+                "section \"Optional AI hook\" to set a provider up."
+            )
 
         self.ai_result_changed.emit(result)
         return result

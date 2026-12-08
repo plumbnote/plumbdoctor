@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from plumbdoctor.gui.main_window import MainWindow
 from plumbdoctor.gui.theme import (
@@ -51,7 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     window.show()
     trace = trace_argument(argv)
     if trace is not None:
-        window.load_file(trace)
+        try:
+            window.load_file(trace)
+        except Exception as exc:  # a bad file from the command line must not kill the app
+            QMessageBox.warning(window, "PlumbDoctor", f"Could not open {trace}:\n{exc}")
 
     return app.exec()
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QMouseEvent
@@ -14,6 +13,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSplitter,
@@ -21,36 +21,25 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from plumbdoctor.diagnose import diagnose
-from plumbdoctor.trace import load_trace, redact_trace
+from plumbdoctor.diagnose import diagnose, format_findings
+from plumbdoctor.importers import FORMAT_LABELS
+from plumbdoctor.trace import load_document, redact, redact_trace
+
+TRACE_FILTER = "Trace files (*.json *.jsonl);;JSON (*.json);;JSONL (*.jsonl)"
 
 
-def _load_runs(path: str) -> list:
-    """Load all runs from a trace file, using load_document from plumbdoctor.trace."""
-    try:
-        from plumbdoctor.trace import load_document
+def plain_label(text: str = "", name: str = "") -> QLabel:
+    """A label that never interprets its text as rich text.
 
-        return load_document(path)
-    except (ImportError, AttributeError):
-        # Fallback only if core load_document has not been merged yet.
-        p = Path(path)
-        if p.suffix.lower() == ".jsonl":
-            from plumbdoctor.trace import _normalize_envelope
-
-            runs = []
-            with open(p, "r", encoding="utf-8") as f:
-                for line in f:
-                    stripped = line.strip()
-                    if stripped:
-                        runs.append(_normalize_envelope(json.loads(stripped)))
-            return runs
-        with open(p, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict) and "runs" in data:
-            from plumbdoctor.trace import _normalize_envelope
-
-            return [_normalize_envelope(item) for item in data["runs"]]
-        return [load_trace(path)]
+    Trace values and model output are untrusted: a QLabel would otherwise
+    render "<img ...>" or "<a ...>" found in them.
+    """
+    label = QLabel(text)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    if name:
+        label.setObjectName(name)
+    return label
 
 
 class _TimelineRow(QFrame):
@@ -72,6 +61,7 @@ class TracePage(QWidget):
     """Inspect execution traces and show diagnosis."""
 
     trace_changed = Signal(object, object, object, str)
+    example_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -92,11 +82,25 @@ class TracePage(QWidget):
         toolbar = QHBoxLayout()
         self._open_btn = QPushButton("Open…")
         self._open_btn.setObjectName("open-trace")
+        self._open_btn.setToolTip(
+            "Open a failed run: PlumbDoctor steps, an n8n execution, an Airflow "
+            "task-instance list, or an OpenAI-style tool-call transcript"
+        )
         self._open_btn.clicked.connect(self._open_file_dialog)
         toolbar.addWidget(self._open_btn)
 
-        self._path_label = QLabel("No trace loaded (drag & drop .json or .jsonl)")
-        self._path_label.setWordWrap(True)
+        self._example_btn = QPushButton("Open example")
+        self._example_btn.setObjectName("open-example")
+        self._example_btn.setToolTip(
+            "Load the bundled broken n8n run with its baseline and regression runs"
+        )
+        self._example_btn.clicked.connect(self.example_requested)
+        toolbar.addWidget(self._example_btn)
+
+        self._path_label = plain_label(
+            "No trace loaded. Open a failed run, drop a .json or .jsonl file here, "
+            "or try the example."
+        )
         toolbar.addWidget(self._path_label, 1)
 
         self._run_picker = QComboBox()
@@ -151,9 +155,7 @@ class TracePage(QWidget):
         self.trace_splitter.addWidget(inspector_wrap)
         layout.addWidget(self.trace_splitter, 1)
 
-        self._status = QLabel("")
-        self._status.setObjectName("trace-status")
-        self._status.setWordWrap(True)
+        self._status = plain_label(name="trace-status")
         layout.addWidget(self._status)
 
     @staticmethod
@@ -175,7 +177,7 @@ class TracePage(QWidget):
         for url in event.mimeData().urls():
             path = url.toLocalFile()
             if path and self._is_trace_path(path):
-                self.load_file(path)
+                self.open_path(path)
                 event.acceptProposedAction()
                 return
         event.ignore()
@@ -186,24 +188,30 @@ class TracePage(QWidget):
         return lower.endswith(".json") or lower.endswith(".jsonl")
 
     def _open_file_dialog(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Open trace",
-            "",
-            "Trace files (*.json *.jsonl);;JSON (*.json);;JSONL (*.jsonl)",
-        )
+        path, _ = QFileDialog.getOpenFileName(self, "Open trace", "", TRACE_FILTER)
         if path:
+            self.open_path(path)
+
+    def open_path(self, path: str) -> None:
+        """Load a file the user picked; a bad file shows a message, not a crash."""
+        try:
             self.load_file(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "PlumbDoctor", f"Could not open this trace.\n\n{exc}"
+            )
 
     def load_file(self, path: str) -> None:
-        """Load a trace from disk and refresh the UI."""
+        """Load a trace from disk and refresh the UI. Raises on a bad file."""
         path = str(path)
+        runs = load_document(path)  # raise before any state changes
         self._trace_path = path
-        self._runs = _load_runs(path)
+        self._runs = runs
         self._run_index = 0
         self._populate_run_picker()
         self._apply_run(self._run_index)
-        self._path_label.setText(path)
+        label = FORMAT_LABELS.get(runs[0].get("source"), "PlumbDoctor steps")
+        self._path_label.setText(f"{path}  ·  {label}")
 
     def _populate_run_picker(self) -> None:
         self._run_picker.blockSignals(True)
@@ -256,6 +264,13 @@ class TracePage(QWidget):
             self._trace_path,
         )
 
+    def set_diagnosis(self, diagnosis: dict) -> None:
+        """Show a diagnosis refined elsewhere (for example with a baseline run)."""
+        self._diagnosis = diagnosis
+        self._refresh_timeline()
+        self._refresh_inspector()
+        self._refresh_status()
+
     def _on_step_selected(self, step_index: int) -> None:
         self._selected_step_index = step_index
         self._refresh_inspector()
@@ -270,7 +285,8 @@ class TracePage(QWidget):
 
     def _refresh_timeline(self) -> None:
         self._clear_layout(self._timeline_layout)
-        if not self._raw_envelope:
+        envelope = self._redacted_envelope
+        if not envelope:
             self._timeline_layout.addStretch()
             return
 
@@ -278,7 +294,7 @@ class TracePage(QWidget):
         broken_idx = diagnosis.get("step_index")
         missing = diagnosis.get("missing_field")
 
-        for index, step in enumerate(self._raw_envelope.get("steps", [])):
+        for index, step in enumerate(envelope.get("steps", [])):
             row = _TimelineRow(index)
             is_broken = not diagnosis.get("ok") and index == broken_idx
             row.setObjectName("broken-step" if is_broken else "timeline-row")
@@ -287,14 +303,34 @@ class TracePage(QWidget):
             row_layout = QHBoxLayout(row)
             row_layout.setContentsMargins(8, 6, 8, 6)
 
-            name_lbl = QLabel(step.get("name", f"Step {index + 1}"))
-            name_lbl.setObjectName("step-name")
-            row_layout.addWidget(name_lbl, 1)
+            number = plain_label(f"{index + 1}", "step-number")
+            number.setFixedWidth(22)
+            row_layout.addWidget(number)
 
+            text = QVBoxLayout()
+            text.setSpacing(2)
+            text.addWidget(plain_label(step.get("name") or f"Step {index + 1}", "step-name"))
             if is_broken:
-                detail = QLabel(f"Missing: {missing}")
-                detail.setObjectName("missing-field")
-                row_layout.addWidget(detail)
+                text.addWidget(plain_label(
+                    f"First broken handoff · missing: {missing}"
+                    if missing is not None
+                    else "First failure · recorded error",
+                    "missing-field",
+                ))
+            row_layout.addLayout(text, 1)
+
+            if step.get("status"):
+                status = step["status"]
+                chip = plain_label(
+                    status.upper() if status == "failed" else status, "step-status"
+                )
+                chip.setProperty("status", status if status in ("ok", "failed") else "other")
+                chip.setWordWrap(False)
+                row_layout.addWidget(chip)
+            if step.get("duration_ms") is not None:
+                took = plain_label(f"{step['duration_ms']:g} ms", "step-duration")
+                took.setWordWrap(False)
+                row_layout.addWidget(took)
 
             self._timeline_layout.addWidget(row)
 
@@ -307,6 +343,11 @@ class TracePage(QWidget):
             return self._raw_envelope
         return self._redacted_envelope
 
+    def _add_line(self, text: str, name: str = "") -> None:
+        line = plain_label(text, name)
+        line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._inspector_layout.addWidget(line)
+
     def _refresh_inspector(self) -> None:
         self._clear_layout(self._inspector_layout)
         diagnosis = self._diagnosis
@@ -317,40 +358,44 @@ class TracePage(QWidget):
         steps = envelope.get("steps", [])
         idx = self._selected_step_index
         if idx is None or idx >= len(steps):
-            lbl = QLabel("No steps in this run.")
-            self._inspector_layout.addWidget(lbl)
+            self._add_line("No steps in this run.")
             return
 
         step = steps[idx]
-        step_title = QLabel(f"Step: {step.get('name', f'Step {idx + 1}')}")
-        step_title.setObjectName("inspector-step-name")
-        self._inspector_layout.addWidget(step_title)
-
-        req = QLabel(
-            "Required fields: "
-            + (", ".join(step.get("required", [])) or "(none)")
+        self._add_line(
+            f"Step {idx + 1}: {step.get('name') or '(unnamed)'}", "inspector-step-name"
         )
-        self._inspector_layout.addWidget(req)
+
+        if not diagnosis.get("ok") and idx == diagnosis.get("step_index"):
+            shown = diagnosis if self._show_secrets.isChecked() else redact(diagnosis)
+            for finding in format_findings(shown):
+                self._add_line(
+                    finding,
+                    "finding-confirmed" if finding.startswith("[CONFIRMED]") else "finding-inferred",
+                )
+
+        facts = [f"Status: {step['status']}"] if step.get("status") else []
+        if step.get("started_at"):
+            facts.append(f"Started: {step['started_at']}")
+        if step.get("duration_ms") is not None:
+            facts.append(f"Took: {step['duration_ms']:g} ms")
+        if facts:
+            self._add_line("   ".join(facts))
+        if step.get("error"):
+            self._add_line(f"Recorded error: {step['error']}")
+
+        kind = "Fields its expressions read" if envelope.get("contract") == "inferred" else "Required fields"
+        self._add_line(f"{kind}: " + (", ".join(step.get("required", [])) or "(none)"))
 
         inputs = step.get("inputs", {})
-        observed = list(inputs.keys())
-        obs_lbl = QLabel(
-            "Observed keys: " + (", ".join(observed) if observed else "(none)")
-        )
-        self._inspector_layout.addWidget(obs_lbl)
+        self._add_line("Observed keys: " + (", ".join(inputs) if inputs else "(none)"))
 
         if inputs:
-            self._inspector_layout.addWidget(QLabel("Inputs:"))
+            self._add_line("Inputs:")
             for key, value in sorted(inputs.items()):
-                text = self._format_value(value)
-                line = QLabel(f"  {key}: {text}")
-                line.setWordWrap(True)
-                line.setTextInteractionFlags(
-                    Qt.TextInteractionFlag.TextSelectableByMouse
-                )
-                self._inspector_layout.addWidget(line)
+                self._add_line(f"  {key}: {self._format_value(value)}")
         else:
-            self._inspector_layout.addWidget(QLabel("Inputs: (none)"))
+            self._add_line("Inputs: (none)")
 
     @staticmethod
     def _format_value(value: object) -> str:
@@ -363,13 +408,24 @@ class TracePage(QWidget):
         if not d:
             self._status.setText("")
             return
+        d = redact(d)
+        warnings = "".join(f" Warning: {text}" for text in d.get("warnings") or [])
         if d.get("ok"):
-            self._status.setText("No broken handoff detected.")
-        else:
-            self._status.setText(
-                f"Broken at step “{d.get('step_name')}”: "
+            self._status.setText("No broken handoff detected." + warnings)
+            return
+        if d.get("missing_field") is not None:
+            text = (
+                f"First broken handoff at step {d['step_index'] + 1} “{d.get('step_name')}”: "
                 f"missing required field “{d.get('missing_field')}”."
             )
+        else:
+            text = (
+                f"First failure at step {d['step_index'] + 1} “{d.get('step_name')}”: "
+                "the tool recorded an error and no earlier input is missing."
+            )
+        self._status.setText(
+            text + " See Evidence for what is confirmed and what is inferred." + warnings
+        )
 
     def inspector_text(self) -> str:
         """Concatenated visible inspector labels (for tests)."""

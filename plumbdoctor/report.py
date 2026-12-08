@@ -3,6 +3,7 @@
 import html
 import json
 
+from .repair import verify_notes
 from .trace import redact
 
 _KEYS = ("trace_path", "baseline_path", "diagnosis", "mapping", "verify", "ai")
@@ -29,86 +30,101 @@ def _mapping_pair(item):
     return source, target
 
 
+LEGEND = (
+    "CONFIRMED findings are read directly from the trace. INFERRED findings "
+    "are PlumbDoctor's reasoning: check them before you change a workflow."
+)
+
+# A report body is a list of (kind, text) lines: "p" paragraph, "li" bullet,
+# "quote" untrusted model output. Both renderers escape text themselves.
+
+
 def _diagnosis_lines(diagnosis):
     if not diagnosis:
-        return ["Not run."]
+        return [("p", "Not run.")]
+    lines = [("p", f"Warning: {text}") for text in diagnosis.get("warnings") or []]
     if diagnosis.get("ok"):
-        return ["No broken handoff."]
+        return [("p", "No broken handoff.")] + lines
 
     index = diagnosis.get("step_index")
     number = f" (step {index + 1})" if isinstance(index, int) else ""
-    observed = ", ".join(_inline(k) for k in diagnosis.get("observed_keys") or [])
-    lines = [
-        f"- Broken step: {_inline(diagnosis.get('step_name'))}{number}",
-        f"- Missing input: {_inline(diagnosis.get('missing_field'))}",
-        f"- Observed keys: {observed or 'none'}",
-    ]
+    lines.append(("li", f"Broken step: {diagnosis.get('step_name')}{number}"))
+    if diagnosis.get("missing_field") is not None:
+        lines.append(("li", f"Missing input: {diagnosis.get('missing_field')}"))
+    if diagnosis.get("error_step_name") is not None:
+        lines.append(("li", f"Recorded error at {diagnosis.get('error_step_name')}: "
+                            f"{diagnosis.get('error') or 'no error text'}"))
+    observed = ", ".join(str(k) for k in diagnosis.get("observed_keys") or [])
+    lines.append(("li", f"Observed keys: {observed or 'none'}"))
+    for finding in diagnosis.get("findings") or []:
+        lines.append(("li", f"{str(finding.get('level')).upper()}: {finding.get('text')}"))
     for cand in diagnosis.get("candidates") or []:
-        lines.append(
-            f"- Candidate: {_inline(cand.get('source'))} -> "
-            f"{_inline(cand.get('target'))} "
-            f"({_inline(cand.get('reason'))}, score {_inline(cand.get('score'))})"
-        )
+        lines.append(("li", f"Candidate (INFERRED): {cand.get('source')} -> "
+                            f"{cand.get('target')} "
+                            f"({cand.get('reason')}, score {cand.get('score')})"))
     return lines
 
 
 def _mapping_lines(mapping):
     if not mapping:
-        return ["None applied."]
-    lines = []
-    for item in mapping:
-        source, target = _mapping_pair(item)
-        lines.append(f"- {_inline(source)} -> {_inline(target)}")
-    return lines
+        return [("p", "None applied.")]
+    return [("li", "{} -> {}".format(*_mapping_pair(item))) for item in mapping]
 
 
 def _verify_lines(result):
     if not result:
-        return ["Not run."]
-    lines = [f"Result: {'Pass' if result.get('passed') else 'Fail'}", ""]
+        return [("p", "Not run.")]
+    lines = [("p", f"Result: {'Pass' if result.get('passed') else 'Fail'} (simulation)")]
     after = result.get("diagnosis") or {}
     if after and not after.get("ok"):
-        lines.append(
-            f"- Failed trace still misses {_inline(after.get('missing_field'))} "
-            f"in {_inline(after.get('step_name'))}"
-        )
-    regressions = result.get("regressions") or []
-    if not regressions:
-        lines.append("- No regressions replayed")
-    for reg in regressions:
+        lines.append(("li", f"Failed trace still misses {after.get('missing_field')} "
+                            f"in {after.get('step_name')}"))
+    for reg in result.get("regressions") or []:
         status = "pass" if reg.get("ok") else "fail"
-        lines.append(f"- Regression {_inline(reg.get('index'))}: {status}")
-    return lines
+        outcome = f" ({reg['outcome']})" if reg.get("outcome") else ""
+        lines.append(("li", f"Regression {reg.get('index')}: {status}{outcome}"))
+    return lines + [("li", note) for note in verify_notes(result)]
 
 
 def _ai_lines(ai):
     if not ai:
-        return ["Not requested."]
+        return [("p", "Not requested.")]
     if not ai.get("available"):
-        return [f"Unavailable: {_inline(ai.get('error') or 'not configured')}"]
-    lines = [f"Provider: {_inline(ai.get('provider'))}", ""]
-    # Quoted and escaped so model output cannot pose as report data or HTML.
-    for line in str(ai.get("text") or "").strip().splitlines():
-        lines.append(f"> {line.replace('<', '&lt;')}".rstrip())
-    return lines
+        return [("p", f"Unavailable: {ai.get('error') or 'not configured'}")]
+    lines = [("p", f"Provider: {ai.get('provider')}. INFERRED: model output, not verified.")]
+    return lines + [("quote", line) for line in str(ai.get("text") or "").strip().splitlines()]
 
 
-def _markdown(report):
-    lines = [
-        "# PlumbDoctor report",
-        "",
-        f"- Trace: {_inline(report['trace_path'] or 'not recorded')}",
-        f"- Baseline: {_inline(report['baseline_path'] or 'none')}",
-    ]
-    sections = (
+def _sections(report):
+    return (
         ("Diagnosis", _diagnosis_lines(report["diagnosis"])),
         ("Mapping", _mapping_lines(report["mapping"])),
         ("Verification", _verify_lines(report["verify"])),
         ("AI notes", _ai_lines(report["ai"])),
     )
-    for title, body in sections:
-        lines += ["", f"## {title}", ""] + body
-    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def _markdown(report):
+    out = [
+        "# PlumbDoctor report",
+        "",
+        f"- Trace: {_inline(report['trace_path'] or 'not recorded')}",
+        f"- Baseline: {_inline(report['baseline_path'] or 'none')}",
+        "",
+        LEGEND,
+    ]
+    for title, body in _sections(report):
+        while out[-1] == "":
+            out.pop()
+        out += ["", f"## {title}", ""]
+        for kind, text in body:
+            if kind == "quote":
+                # Quoted and escaped so model output cannot pose as report data or HTML.
+                out.append(f"> {text.replace('<', '&lt;')}".rstrip())
+                continue
+            text = _inline(text).replace(" -\\> ", " -> ")  # keep mapping arrows readable
+            out += [f"- {text}"] if kind == "li" else [text, ""]
+    return "\n".join(out).rstrip("\n") + "\n"
 
 
 def _esc(value):
@@ -117,13 +133,14 @@ def _esc(value):
 
 def _html(report):
     """Standalone HTML report. Every interpolated value is escaped."""
-    diagnosis = report.get("diagnosis") or {}
-    verify = report.get("verify") or {}
     parts = [
         "<!DOCTYPE html>",
         '<html lang="en">',
         "<head>",
         '<meta charset="utf-8">',
+        # No scripts, images or network: a trace value can never load anything.
+        "<meta http-equiv=\"Content-Security-Policy\" "
+        "content=\"default-src 'none'; style-src 'unsafe-inline'\">",
         "<title>PlumbDoctor report</title>",
         "<style>",
         "body{font-family:Segoe UI,sans-serif;background:#1a1d23;color:#e8eaed;margin:32px;}",
@@ -135,56 +152,18 @@ def _html(report):
         "<h1>PlumbDoctor report</h1>",
         f"<p>Trace: {_esc(report.get('trace_path') or 'not recorded')}</p>",
         f"<p>Baseline: {_esc(report.get('baseline_path') or 'none')}</p>",
-        "<h2>Diagnosis</h2>",
+        f"<p>{_esc(LEGEND)}</p>",
     ]
-    if not diagnosis:
-        parts.append("<p>Not run.</p>")
-    elif diagnosis.get("ok"):
-        parts.append("<p>No broken handoff.</p>")
-    else:
-        parts.append(
-            "<ul>"
-            f"<li>Broken step: {_esc(diagnosis.get('step_name'))}</li>"
-            f"<li>Missing input: {_esc(diagnosis.get('missing_field'))}</li>"
-            f"<li>Observed keys: {_esc(', '.join(diagnosis.get('observed_keys') or []) or 'none')}</li>"
-            "</ul>"
-        )
-        for cand in diagnosis.get("candidates") or []:
-            parts.append(
-                "<p>"
-                f"{_esc(cand.get('source'))} -&gt; {_esc(cand.get('target'))} "
-                f"({_esc(cand.get('reason'))}, score {_esc(cand.get('score'))})"
-                "</p>"
-            )
-    parts.append("<h2>Mapping</h2>")
-    mapping = report.get("mapping") or []
-    if not mapping:
-        parts.append("<p>None applied.</p>")
-    else:
-        parts.append("<ul>")
-        for item in mapping:
-            source, target = _mapping_pair(item)
-            parts.append(f"<li>{_esc(source)} -&gt; {_esc(target)}</li>")
-        parts.append("</ul>")
-    parts.append("<h2>Verification</h2>")
-    if not verify:
-        parts.append("<p>Not run.</p>")
-    else:
-        parts.append(f"<p>Result: {'Pass' if verify.get('passed') else 'Fail'}</p>")
-        parts.append("<ul>")
-        for reg in verify.get("regressions") or []:
-            status = "pass" if reg.get("ok") else "fail"
-            parts.append(f"<li>Regression {_esc(reg.get('index'))}: {status}</li>")
-        parts.append("</ul>")
-    parts.append("<h2>AI notes</h2>")
-    ai = report.get("ai")
-    if not ai:
-        parts.append("<p>Not requested.</p>")
-    elif not ai.get("available"):
-        parts.append(f"<p>Unavailable: {_esc(ai.get('error') or 'not configured')}</p>")
-    else:
-        parts.append(f"<p>Provider: {_esc(ai.get('provider'))}</p>")
-        parts.append(f"<pre>{_esc(ai.get('text') or '')}</pre>")
+    tags = {"p": "p", "li": "li", "quote": "pre"}
+    for title, body in _sections(report):
+        parts.append(f"<h2>{_esc(title)}</h2>")
+        in_list = False
+        for kind, text in body + [("p", None)]:  # the sentinel closes an open list
+            if (kind == "li") != in_list:
+                in_list = kind == "li"
+                parts.append("<ul>" if in_list else "</ul>")
+            if text is not None:
+                parts.append(f"<{tags[kind]}>{_esc(text)}</{tags[kind]}>")
     parts.append("</body></html>")
     return "\n".join(parts) + "\n"
 

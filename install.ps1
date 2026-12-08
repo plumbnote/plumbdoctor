@@ -1,6 +1,6 @@
 # PlumbDoctor one-line installer for Windows PowerShell.
 #
-#   irm https://raw.githubusercontent.com/stepan4002/plumbdoctor/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.ps1 | iex
 #
 # Installs the CLI and the desktop app with pipx when available, then uv, then a
 # private venv under %LOCALAPPDATA%\PlumbDoctor. No admin rights, no downloaded
@@ -23,7 +23,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($env:PLUMBDOCTOR_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
-$Repo = if ($env:PLUMBDOCTOR_REPO) { $env:PLUMBDOCTOR_REPO } else { 'stepan4002/plumbdoctor' }
+$Repo = if ($env:PLUMBDOCTOR_REPO) { $env:PLUMBDOCTOR_REPO } else { 'plumbnote/plumbdoctor' }
 if (-not $Ref) { $Ref = 'main' }
 if (-not $Method) { $Method = 'auto' }
 $AssetUrl = if ($env:PLUMBDOCTOR_ARCHIVE_URL) {

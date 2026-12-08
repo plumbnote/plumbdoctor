@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+Added
+- Import n8n executions, Airflow task-instance lists (task states only) and OpenAI-style tool-call transcripts. The format is detected from the file. See `docs/IMPORT-FORMATS.md`. Make and Zapier are documented as unsupported.
+- Steps can carry `status`, `error`, `started_at` and `duration_ms`. A recorded error is part of the diagnosis.
+- Every finding is labelled CONFIRMED (read from the trace) or INFERRED (reasoning) in the CLI, the app and reports.
+- `plumbdoctor demo` runs a bundled broken n8n example end to end; the app has an **Open example** button.
+- `plumbdoctor timeline`, `plumbdoctor report`, `--run N`, `verify --baseline`, repeatable `--regression`.
+- Regression runs may be any supported file, including several runs in one file.
+
+Changed
+- Repair verification is described as what it is: a simulation on recorded step inputs. Nothing is re-run. Output says so, and says when a recorded error cannot be re-checked.
+- A regression run now passes when the mapping fixes it or leaves it satisfied, and fails when it stays broken or when the run holds both fields with different values (a conflict). Before, a run already broken before the mapping always failed, and no healthy run could ever fail, so the check did not depend on the mapping.
+- When a step misses several inputs, the diagnosis names the one with the strongest candidate and lists the others.
+- The AI hook asks for consent before every request and shows the destination and the payload.
+- The default repository namespace in installers, links and package metadata is `plumbnote`.
+
+Security
+- Redaction also covers camelCase and suffixed key names (`accessToken`, `clientSecret`), `cookie`, `pwd`, `auth`, `credentials`, and secrets inside values: bearer and basic tokens, JWTs, common key prefixes, URL credentials and secret query parameters. CLI output is redacted too.
+- Trace files over 50 MB or nested more than 100 levels are refused. Unreadable, malformed or wrongly typed files end with one `error:` line and exit code 2 instead of a traceback. A `required` given as a string is rejected instead of being read as one-letter fields.
+- The app shows trace and model text as plain text, never rich text. HTML reports carry a Content-Security-Policy that blocks all loading.
+- Redaction also masks values assigned to a sensitive name inside text (`Password=...;`, `X-Api-Key: ...`, `{"api_key": "..."}`), header lists shaped `{"name": ..., "value": ...}`, and URL passwords that contain `/` or `@`. Field names such as `pk_customer_account_id` are no longer masked.
+- The app sends nothing to an AI provider unless the consent dialog was shown and accepted.
+- `report` and `import` refuse an `--out` that is one of their input files. `demo` writes its default report to a fresh private temp file.
+
+Fixed
+- A bad file picked in an Open dialog showed nothing; it now shows a warning and keeps the current trace.
+- A baseline step is only used as evidence when it has the same name as the failed step.
+- An n8n execution that failed as a whole (timeout, crash) is reported as failed even when no node recorded an error. Fields behind a fallback (`$json.a || $json.b`) are no longer treated as required.
+- A paged Airflow export that holds only some of the task instances carries a "Partial export" warning.
+
+## 1.1.1
+
+- Fixed: `plumbdoctor-gui TRACE` with an unreadable or malformed trace crashed at startup; it now opens and shows a warning.
+
 ## 1.1.0
 
 - Live reload when PlumbCenter updates `~/.plumbnote/providers.json`.

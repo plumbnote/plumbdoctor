@@ -136,6 +136,7 @@ def test_ask_ai_not_configured_shows_error_no_crash(
         "text": "",
         "error": "not configured",
     }
+    fake_ai.describe_request = lambda diagnosis, home=None: None  # nothing would be sent
     monkeypatch.setitem(sys.modules, "plumbdoctor.ai", fake_ai)
 
     btn = evidence_page.findChild(QPushButton, "ask-ai")
@@ -159,7 +160,12 @@ def test_ask_ai_available_displays_response(evidence_page, qt_app, monkeypatch):
         "text": "Map contact_email to email.",
         "error": None,
     }
+    request = {"provider": "openai", "url": "https://api.openai.com/v1/chat/completions",
+               "model": "m", "payload": "{}"}
+    fake_ai.describe_request = lambda diagnosis, home=None: request
     monkeypatch.setitem(sys.modules, "plumbdoctor.ai", fake_ai)
+    shown = []
+    monkeypatch.setattr(evidence_page, "_confirm_ai", lambda req: shown.append(req) or True)
 
     btn = evidence_page.findChild(QPushButton, "ask-ai")
     assert btn is not None
@@ -168,4 +174,31 @@ def test_ask_ai_available_displays_response(evidence_page, qt_app, monkeypatch):
 
     output = evidence_page.findChild(QLabel, "ai-output")
     assert output is not None
+    assert shown == [request]  # the user saw what would be sent, and where
     assert "Map contact_email to email." in output.text()
+    assert "INFERRED" in output.text()
+
+
+def test_ask_ai_sends_nothing_when_the_user_declines(evidence_page, qt_app, monkeypatch):
+    raw = load_trace(str(DEMO_FIXTURE))
+    evidence_page.set_context(raw, redact_trace(raw), diagnose(raw))
+
+    calls = []
+    fake_ai = types.ModuleType("plumbdoctor.ai")
+    fake_ai.diagnose_with_ai = lambda *args, **kwargs: calls.append(args)
+    fake_ai.describe_request = lambda diagnosis, home=None: {
+        "provider": "openai", "url": "https://x.example.test", "model": "m", "payload": "{}"}
+    monkeypatch.setitem(sys.modules, "plumbdoctor.ai", fake_ai)
+    monkeypatch.setattr(evidence_page, "_confirm_ai", lambda req: False)
+
+    evidence_page.findChild(QPushButton, "ask-ai").click()
+    qt_app.processEvents()
+
+    assert calls == []
+    assert evidence_page.findChild(QLabel, "ai-output").text() == ""
+
+
+def test_trace_text_is_never_rendered_as_rich_text(evidence_page, qt_app):
+    from PySide6.QtCore import Qt
+
+    assert evidence_page.findChild(QLabel, "ai-output").textFormat() == Qt.TextFormat.PlainText

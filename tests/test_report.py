@@ -66,7 +66,8 @@ class ReportTests(unittest.TestCase):
 
     def test_markdown_shows_a_failed_repair(self):
         payload = _payload()
-        payload["verify"] = verify(TRACE, [("contact_email", "email")], [TRACE])
+        still_broken = {"steps": [dict(TRACE["steps"][0], inputs={})]}
+        payload["verify"] = verify(TRACE, [("contact_email", "email")], [still_broken])
         text = render_report(payload, "markdown")
         self.assertIn("Result: Fail", text)
         self.assertIn("Regression 0: fail", text)

@@ -116,9 +116,13 @@ class MainWindow(QMainWindow):
 
         side_layout.addStretch()
 
-        self._provider_label = QLabel("Not configured")
+        self._provider_label = QLabel("AI: off")
         self._provider_label.setObjectName("provider-status")
         self._provider_label.setWordWrap(True)
+        self._provider_label.setToolTip(
+            "Optional AI provider, read from ~/.plumbnote/providers.json. "
+            "Nothing is sent unless you click Ask AI and confirm."
+        )
         side_layout.addWidget(self._provider_label)
 
         self._theme_toggle = QPushButton()
@@ -146,6 +150,7 @@ class MainWindow(QMainWindow):
         self._btn_repair.clicked.connect(lambda: self.show_page(2))
 
         self.trace_page.trace_changed.connect(self._on_trace_changed)
+        self.trace_page.example_requested.connect(self.load_example)
         self.evidence_page.baseline_changed.connect(self._on_baseline_changed)
         self.evidence_page.candidate_selected.connect(
             self.repair_page.set_selected_mapping
@@ -187,12 +192,15 @@ class MainWindow(QMainWindow):
         )
         effective_diagnosis = self.evidence_page.current_diagnosis() or diagnosis
         self._diagnosis = effective_diagnosis
+        if effective_diagnosis is not diagnosis:
+            self.trace_page.set_diagnosis(effective_diagnosis)
         self.repair_page.set_context(
             raw_envelope,
             redacted_envelope,
             effective_diagnosis,
             trace_path=trace_path,
             baseline_path=self._baseline_path,
+            baseline=self.evidence_page.baseline_envelope(),
         )
 
     def _on_baseline_changed(
@@ -203,12 +211,15 @@ class MainWindow(QMainWindow):
     ) -> None:
         self._baseline_path = baseline_path
         self._diagnosis = updated_diagnosis
+        if updated_diagnosis is not None:
+            self.trace_page.set_diagnosis(updated_diagnosis)
         self.repair_page.set_context(
             self._raw_envelope,
             self._redacted_envelope,
             updated_diagnosis,
             trace_path=self._trace_path,
             baseline_path=baseline_path,
+            baseline=_baseline_raw,
         )
 
     def _update_theme_toggle_label(self) -> None:
@@ -245,6 +256,17 @@ class MainWindow(QMainWindow):
         self.show_page(0)
         self.trace_page.load_file(path)
 
+    def load_example(self) -> None:
+        """Load the bundled broken n8n run with its baseline and regression runs."""
+        from plumbdoctor.cli import EXAMPLES
+
+        examples = Path(EXAMPLES)
+        self.evidence_page.load_baseline(str(examples / "n8n-crm-sync-ok.json"))
+        self.load_file(str(examples / "n8n-crm-sync-failed.json"))
+        self.repair_page.load_regressions_file(
+            str(examples / "n8n-crm-sync-regressions.json")
+        )
+
     def _toggle_secrets(self) -> None:
         box = self.trace_page.findChild(QCheckBox, "show-secrets")
         if box is not None:
@@ -263,6 +285,7 @@ class MainWindow(QMainWindow):
                 self._toggle_theme,
             ),
             CommandEntry("trace.open", "Open trace", "Trace", "", self.trace_page._open_file_dialog),
+            CommandEntry("trace.example", "Open bundled example", "Trace", "", self.load_example),
             CommandEntry("trace.secrets", "Toggle show secrets", "Trace", "", self._toggle_secrets),
             CommandEntry(
                 "evidence.baseline",
@@ -301,7 +324,8 @@ class MainWindow(QMainWindow):
         self.create_command_palette().exec()
 
     def _on_providers_updated(self, summary: dict) -> None:
-        self._provider_label.setText(format_provider_status(summary))
+        status = format_provider_status(summary)
+        self._provider_label.setText("AI: off" if status == "Not configured" else status)
 
     def _on_shared_theme(self, preference: str) -> None:
         self._theme_preference = preference

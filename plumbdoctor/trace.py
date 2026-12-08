@@ -2,77 +2,119 @@
 
 import copy
 import json
+import os
 import re
 
 
+# Largest trace file we read. Run exports are a few MB at most; this stops a
+# mistaken or hostile file from exhausting memory.
+MAX_TRACE_BYTES = 50 * 1024 * 1024
+_MAX_DEPTH = 100
+
 _SENSITIVE_PHRASES = [
-    ["password"],
-    ["passwd"],
-    ["secret"],
-    ["token"],
-    ["api", "key"],
-    ["apikey"],
-    ["access", "key"],
-    ["authorization"],
-    ["auth", "header"],
-    ["ssn"],
-    ["social", "security"],
-    ["credit", "card"],
-    ["card", "number"],
-    ["cvv"],
-    ["cvc"],
-    ["private", "key"],
-    ["client", "secret"],
+    ["password"], ["passwd"], ["pwd"], ["passphrase"], ["secret"], ["secrets"],
+    ["token"], ["api", "key"], ["apikey"], ["access", "key"], ["authorization"],
+    ["auth"], ["bearer"], ["cookie"], ["cookies"], ["credential"], ["credentials"],
+    ["jwt"], ["signature"], ["ssn"], ["social", "security"], ["credit", "card"],
+    ["card", "number"], ["cvv"], ["cvc"], ["private", "key"],
+]
+# accessToken, refreshtoken, clientsecret, userpassword, xapikey ...
+_SENSITIVE_SUFFIXES = ("token", "secret", "password", "passwd", "apikey")
+
+# Secrets inside string values, whatever the key is called. Best effort: these
+# are the well-known shapes, not every possible credential.
+_VALUE_PATTERNS = [
+    # A token has a digit or an inner capital; prose ("Basic authentication") has neither.
+    (re.compile(r"\b((?i:Bearer|Basic))\s+(?=[A-Za-z0-9._~+/=-]*[0-9]|[A-Za-z0-9._~+/=-]+[A-Z])"
+                r"[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"), "[REDACTED]"),
+    # sk-..., sk_live_..., pk_test_..., with a digit: field names such as
+    # pk_customer_account_id stay readable.
+    (re.compile(r"\b(?:sk|pk|rk)(?:-|_(?:live|test)_)(?=[A-Za-z0-9_-]*[0-9])"
+                r"[A-Za-z0-9_-]{16,}"), "[REDACTED]"),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
+                r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})"), "[REDACTED]"),
+    # Up to the last "@": a password may itself hold "/" or "@". A port
+    # (digits, then the path) is not a password.
+    (re.compile(r"""://[^/\s:@]+:(?!\d+[/?#])[^\s"'<>]+@"""), "://[REDACTED]@"),
+    (re.compile(r"([?&](?:api[_-]?key|key|token|access_token|secret|signature|sig"
+                r"|password|auth)=)[^&\s#]+", re.I), r"\1[REDACTED]"),
 ]
 
 
-def _normalize_key(key):
-    """Normalize a key into lowercase alphanumeric segments."""
-    key = key.lower()
-    key = re.sub(r"[^a-z0-9]+", "_", key)
-    key = key.strip("_")
-    return key.split("_")
-
-
-def _normalize_phrase(phrase):
-    """Normalize a phrase into lowercase alphanumeric segments."""
-    phrase = phrase.lower()
-    phrase = re.sub(r"[^a-z0-9]+", "_", phrase)
-    phrase = phrase.strip("_")
-    if phrase == "":
-        return []
-    return phrase.split("_")
+def _segments(key):
+    """Split a key into lowercase alphanumeric words, camelCase included."""
+    key = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(key)).lower()
+    return [part for part in re.split(r"[^a-z0-9]+", key) if part]
 
 
 def is_sensitive_key(key):
-    """Return True when the normalized key contains a sensitive phrase."""
-    segments = _normalize_key(key)
+    """Return True when the key names a secret (password, apiKey, auth_header...)."""
+    segments = _segments(key)
+    if any(seg.endswith(_SENSITIVE_SUFFIXES) for seg in segments):
+        return True
     for phrase in _SENSITIVE_PHRASES:
-        phrase_segments = _normalize_phrase("_".join(phrase))
-        n = len(phrase_segments)
+        n = len(phrase)
         for i in range(len(segments) - n + 1):
-            if segments[i:i + n] == phrase_segments:
+            if segments[i:i + n] == phrase:
                 return True
     return False
+
+
+# name=value, name: value, "name": "value" inside text (headers, connection
+# strings, JSON quoted in an error). Masked when the name is a sensitive key.
+_ASSIGNMENT = re.compile(
+    r"""(?<![\w-])(["']?)([A-Za-z][\w-]*)\1(\s*[:=]\s*["']?)([^\s"'&;,}\]]+)"""
+)
+
+
+def _mask_assignment(match):
+    quote, key, separator, value = match.groups()
+    # "Authorization: Bearer x": the scheme stays, the token rule masks x.
+    if (value.lower() in ("bearer", "basic") or value.startswith("[REDACTED")
+            or not is_sensitive_key(key)):
+        return match.group(0)
+    return f"{quote}{key}{quote}{separator}[REDACTED]"
+
+
+def scrub_text(text):
+    """Mask secret-shaped substrings: bearer tokens, JWTs, key prefixes, URL
+    credentials, and values assigned to a sensitive name."""
+    for pattern, replacement in _VALUE_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return _ASSIGNMENT.sub(_mask_assignment, text)
 
 
 def redact(value):
     """Deep-copy value, redacting sensitive keys with [REDACTED].
 
-    Never mutates the input. Strings, numbers, booleans, and null pass through
-    unchanged.
+    Never mutates the input. Values under a sensitive key are replaced whole;
+    every other string has secret-shaped substrings masked by scrub_text.
+    Numbers, booleans, and null pass through unchanged.
     """
     if isinstance(value, dict):
         result = {}
+        # Header lists (n8n, HAR): {"name": "X-API-Key", "value": "..."}.
+        named = next((value[n] for n in ("name", "key") if isinstance(value.get(n), str)), "")
         for k, v in value.items():
-            if is_sensitive_key(k):
+            if is_sensitive_key(k) or (k == "value" and is_sensitive_key(named)):
                 result[k] = "[REDACTED]"
             else:
                 result[k] = redact(v)
         return result
     if isinstance(value, list):
         return [redact(item) for item in value]
+    if isinstance(value, str):
+        return scrub_text(value)
     return value
+
+
+_OPTIONAL_STEP_FIELDS = {
+    "status": str,       # "ok", "failed", or the tool's own state name
+    "error": str,        # error text the tool recorded for this step
+    "started_at": str,   # ISO 8601
+    "duration_ms": (int, float),
+}
 
 
 def _normalize_step(step):
@@ -80,24 +122,24 @@ def _normalize_step(step):
     if not isinstance(step, dict):
         raise ValueError("step must be an object")
 
-    try:
-        result = {
-            "name": step.get("name", ""),
-            "required": list(step.get("required", [])),
-            "inputs": dict(step.get("inputs", {})),
-            "aliases": dict(step.get("aliases", {})),
-        }
-    except TypeError as e:
-        raise ValueError(f"invalid step field: {e}") from None
-
+    result = {
+        "name": step.get("name", ""),
+        "required": step.get("required", []),
+        "inputs": step.get("inputs", {}),
+        "aliases": step.get("aliases", {}),
+    }
     if not isinstance(result["name"], str):
         raise ValueError("step name must be a string")
+    # A bare string would otherwise be read as a list of one-letter fields.
     if not isinstance(result["required"], list):
         raise ValueError("step required must be a list")
     if not isinstance(result["inputs"], dict):
         raise ValueError("step inputs must be an object")
     if not isinstance(result["aliases"], dict):
         raise ValueError("step aliases must be an object")
+    result["required"] = list(result["required"])
+    result["inputs"] = dict(result["inputs"])
+    result["aliases"] = dict(result["aliases"])
 
     for item in result["required"]:
         if not isinstance(item, str):
@@ -106,6 +148,12 @@ def _normalize_step(step):
     for _key, value in result["aliases"].items():
         if not isinstance(value, str):
             raise ValueError("alias values must be strings")
+
+    for field, kind in _OPTIONAL_STEP_FIELDS.items():
+        if step.get(field) is not None:
+            if not isinstance(step[field], kind) or isinstance(step[field], bool):
+                raise ValueError(f"step {field} has the wrong type")
+            result[field] = step[field]
 
     return result
 
@@ -128,6 +176,47 @@ def _normalize_envelope(data):
     raise ValueError("trace must be a list of steps or an object with 'steps'")
 
 
+def _check_depth(value, depth=0):
+    if depth > _MAX_DEPTH:
+        raise ValueError(f"trace is nested more than {_MAX_DEPTH} levels deep")
+    if isinstance(value, dict):
+        value = value.values()
+    elif not isinstance(value, list):
+        return
+    for item in value:
+        _check_depth(item, depth + 1)
+
+
+def _is_run(value):
+    """True for something that is one run on its own, not a list of steps."""
+    from .importers import detect
+
+    return (
+        isinstance(value, list)
+        or (isinstance(value, dict) and "steps" in value)
+        or detect(value) is not None
+    )
+
+
+def _split_runs(data):
+    """Return the runs held by one parsed JSON value, converting foreign exports."""
+    from .importers import convert
+
+    converted = convert(data)
+    if converted is not None:
+        return [converted]
+    if isinstance(data, dict) and "steps" not in data:
+        # "data" is how the n8n API wraps a list of executions.
+        for key in ("runs", "traces", "data"):
+            if isinstance(data.get(key), list):
+                return [run for item in data[key] for run in _split_runs(item)]
+            if key in data and key != "data":
+                raise ValueError(f"trace '{key}' must be a list")
+    if isinstance(data, list) and data and all(_is_run(item) for item in data):
+        return [run for item in data for run in _split_runs(item)]
+    return [data]
+
+
 def _read_jsonl(f):
     """Parse one JSON value per non-empty line, reporting the failing line."""
     values = []
@@ -146,27 +235,34 @@ def _read_jsonl(f):
 def load_document(path):
     """One file, many runs. Return a list of normalized envelopes.
 
-    ``.json`` accepts a step list, one envelope, or ``{"runs": [trace, ...]}``.
-    ``.jsonl`` accepts one JSON value per non-empty line. Each value is
-    normalized like load_trace. A file with no runs raises ValueError.
+    ``.json`` accepts a step list, one envelope, a list of runs, or
+    ``{"runs": [...]}`` / ``{"traces": [...]}``. ``.jsonl`` accepts one JSON
+    value per non-empty line. Runs exported by a supported tool (see
+    plumbdoctor.importers) are converted. A file with no runs, a file over
+    MAX_TRACE_BYTES, or one nested too deeply raises ValueError.
     """
-    # utf-8-sig also accepts the byte order mark some Windows tools write.
-    with open(path, "r", encoding="utf-8-sig") as f:
-        if str(path).lower().endswith(".jsonl"):
-            values = _read_jsonl(f)
-        else:
-            data = json.load(f)
-            if isinstance(data, dict) and "runs" in data and "steps" not in data:
-                values = data["runs"]
-                if not isinstance(values, list):
-                    raise ValueError("trace 'runs' must be a list")
+    if os.path.getsize(path) > MAX_TRACE_BYTES:
+        raise ValueError(
+            f"trace file is larger than {MAX_TRACE_BYTES // (1024 * 1024)} MB"
+        )
+    try:
+        # utf-8-sig also accepts the byte order mark some Windows tools write.
+        with open(path, "r", encoding="utf-8-sig") as f:
+            if str(path).lower().endswith(".jsonl"):
+                values = _read_jsonl(f)
             else:
-                values = [data]
+                values = [json.load(f)]
+    except RecursionError:
+        raise ValueError(
+            f"trace is nested more than {_MAX_DEPTH} levels deep"
+        ) from None
+    _check_depth(values)
 
-    if not values:
+    runs = [run for value in values for run in _split_runs(value)]
+    if not runs:
         raise ValueError("trace file has no runs")
 
-    return [_normalize_envelope(value) for value in values]
+    return [_normalize_envelope(run) for run in runs]
 
 
 def load_trace(path):
