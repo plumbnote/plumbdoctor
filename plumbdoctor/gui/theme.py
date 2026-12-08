@@ -99,6 +99,11 @@ QFrame#sidebar {{
     border-right: 1px solid {t["border"]};
 }}
 
+/* Without this the generic QWidget rule paints a page-coloured box behind "AI: off". */
+QFrame#sidebar QLabel {{
+    background-color: transparent;
+}}
+
 QPushButton {{
     background-color: {t["bg_elevated"]};
     color: {t["fg"]};
