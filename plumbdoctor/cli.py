@@ -4,12 +4,13 @@ import json
 import os
 import sys
 import tempfile
+from importlib.util import find_spec
 
 from .diagnose import diagnose, format_diagnosis, format_timeline
 from .importers import FORMAT_LABELS
 from .repair import format_verify, load_regressions, verify
 from .report import write_report
-from .trace import dump_trace, load_document, redact, redact_trace
+from .trace import EmptyTraceError, dump_trace, load_document, redact, redact_trace
 
 USAGE = """usage: plumbdoctor COMMAND TRACE [options]
 
@@ -20,7 +21,7 @@ commands:
   import TRACE [--out PATH]                      print or write the redacted trace
   timeline TRACE                                 list the steps in execution order
   diagnose TRACE [--baseline PATH] [--format text|json]
-                                                 report the first broken step (exit 1 if broken)
+                                                 report the first broken step
   verify TRACE --map SOURCE=TARGET [--map ...] [--baseline PATH] [--regression PATH ...]
                                                  simulate a mapping on recorded runs (exit 1 if rejected)
   report TRACE --out PATH [--baseline PATH] [--map SOURCE=TARGET ...] [--regression PATH ...]
@@ -28,7 +29,17 @@ commands:
 
 TRACE is a PlumbDoctor step file (.json/.jsonl), an n8n execution, an Airflow
 task-instance list, or an OpenAI-style tool-call transcript. In a file with
-several runs, --run N picks one (default 1).
+several runs, --run N picks one and --baseline-run N picks the baseline run
+(default 1).
+
+Regression runs: a mapping only adds fields, so a regression run fails only
+when it stays broken or conflicts with the mapping.
+
+exit codes:
+  0  no broken handoff / repair verified
+  1  broken handoff found / repair rejected
+  2  the command line or a file is wrong (the message says which)
+  3  the trace has no steps: an empty or truncated export, nothing to diagnose
 
 Nothing is sent anywhere and no workflow is re-run: verify applies the mapping
 to a copy of the recorded step inputs.
@@ -62,20 +73,43 @@ def _options(args, spec, trace=True):
     return path, values
 
 
-def _last(values, default=None):
-    return values[-1] if values else default
+def _one(opts, name, default=None):
+    """The value of an option that may be given at most once."""
+    values = opts[name]
+    if len(values) > 1:
+        raise _Usage(f"{name} given more than once")
+    return values[0] if values else default
 
 
-def _load(path, run=None):
+def _load(path, run=None, flag="--run"):
     """One run of a trace file. run is the 1-based --run value, or None."""
+    if os.path.isdir(path):
+        raise _Usage(f"{path} is a folder, not a trace file")
     runs = load_document(path)
     try:
         index = int(run or 1)
     except ValueError:
-        raise _Usage("--run requires a number") from None
+        raise _Usage(f"{flag} requires a number") from None
     if not 1 <= index <= len(runs):
-        raise _Usage(f"--run must be between 1 and {len(runs)} for this file")
+        raise _Usage(f"{flag} must be between 1 and {len(runs)} for this file")
     return runs[index - 1]
+
+
+def _baseline(opts):
+    path = _one(opts, "--baseline")
+    run = _one(opts, "--baseline-run")
+    if run is not None and path is None:
+        raise _Usage("--baseline-run needs --baseline")
+    return _load(path, run, "--baseline-run") if path else None
+
+
+def _write(out, write):
+    """Run write(); a failure names the output file, not an input."""
+    try:
+        write()
+    except OSError as e:
+        reason = "the folder does not exist" if isinstance(e, FileNotFoundError) else e.strerror
+        raise _Usage(f"cannot write {out}: {reason}") from None
 
 
 def _output(out, *inputs):
@@ -96,6 +130,13 @@ def _mappings(pairs):
     return mappings
 
 
+def _warn_unknown_sources(envelope, mappings):
+    for source, _target in mappings:
+        if not any(source in step.get("inputs", {}) for step in envelope["steps"]):
+            print(f"warning: SOURCE '{source}' does not occur in any step of the trace",
+                  file=sys.stderr)
+
+
 def _regressions(paths):
     return [run for path in paths for run in load_regressions(path)]
 
@@ -110,7 +151,7 @@ def main(argv=None):
         return 2
 
     command = argv[0]
-    if command in ("-h", "--help", "help"):
+    if command == "help" or "-h" in argv or "--help" in argv:
         print(USAGE)
         return 0
     if command in ("-V", "--version"):
@@ -129,6 +170,9 @@ def main(argv=None):
         return handler(argv[1:])
     except _Usage as e:
         message = str(e)
+    except EmptyTraceError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3
     except FileNotFoundError as e:
         message = f"file not found: {e.filename}"
     except OSError as e:
@@ -145,35 +189,34 @@ def main(argv=None):
 
 def cmd_import(args):
     path, opts = _options(args, {"--out": "a PATH", "--run": "a number"})
-    text = dump_trace(redact_trace(_load(path, _last(opts["--run"]))))
-    out = _last(opts["--out"])
+    text = dump_trace(redact_trace(_load(path, _one(opts, "--run"))))
+    out = _one(opts, "--out")
     if out is None:
         sys.stdout.write(text)
     else:
-        with open(_output(out, path), "w", encoding="utf-8") as f:
-            f.write(text)
+        def write():
+            with open(_output(out, path), "w", encoding="utf-8") as f:
+                f.write(text)
+        _write(out, write)
     return 0
 
 
 def cmd_timeline(args):
     path, opts = _options(args, {"--run": "a number"})
-    envelope = _load(path, _last(opts["--run"]))
+    envelope = _load(path, _one(opts, "--run"))
     sys.stdout.write(redact(format_timeline(envelope, diagnose(envelope))))
     return 0
 
 
 def cmd_diagnose(args):
-    path, opts = _options(
-        args, {"--baseline": "a PATH", "--format": "a value", "--run": "a number"}
-    )
-    fmt = _last(opts["--format"], "text")
+    path, opts = _options(args, {
+        "--baseline": "a PATH", "--baseline-run": "a number",
+        "--format": "a value", "--run": "a number",
+    })
+    fmt = _one(opts, "--format", "text")
     if fmt not in ("text", "json"):
         raise _Usage("--format must be 'text' or 'json'")
-    baseline = _last(opts["--baseline"])
-    diagnosis = diagnose(
-        _load(path, _last(opts["--run"])),
-        _load(baseline) if baseline else None,
-    )
+    diagnosis = diagnose(_load(path, _one(opts, "--run")), _baseline(opts))
     # Step names and error text come from the trace: mask secrets before printing.
     shown = redact(diagnosis)
     if fmt == "json":
@@ -185,19 +228,17 @@ def cmd_diagnose(args):
 
 def _verify(path, opts):
     mappings = _mappings(opts["--map"])
-    baseline = _last(opts["--baseline"])
-    return verify(
-        _load(path, _last(opts["--run"])),
-        mappings,
-        _regressions(opts["--regression"]),
-        _load(baseline) if baseline else None,
-    )
+    failed = _load(path, _one(opts, "--run"))
+    regressions, baseline = _regressions(opts["--regression"]), _baseline(opts)
+    _warn_unknown_sources(failed, mappings)  # after every file loaded: one error line, no warning
+    return verify(failed, mappings, regressions, baseline)
 
 
 _VERIFY_OPTIONS = {
     "--map": "SOURCE=TARGET",
     "--regression": "a PATH",
     "--baseline": "a PATH",
+    "--baseline-run": "a number",
     "--run": "a number",
 }
 
@@ -213,25 +254,20 @@ def cmd_verify(args):
 
 def cmd_report(args):
     path, opts = _options(args, dict(_VERIFY_OPTIONS, **{"--out": "a PATH"}))
-    out = _last(opts["--out"])
+    out = _one(opts, "--out")
     if out is None:
         raise _Usage("report requires --out PATH")
-    baseline = _last(opts["--baseline"])
+    baseline = _one(opts, "--baseline")
     _output(out, path, baseline, *opts["--regression"])
-    write_report(
-        {
-            "trace_path": path,
-            "baseline_path": baseline or "",
-            "diagnosis": diagnose(
-                _load(path, _last(opts["--run"])),
-                _load(baseline) if baseline else None,
-            ),
-            "mapping": [{"source": s, "target": t} for s, t in _mappings(opts["--map"])],
-            "verify": _verify(path, opts) if opts["--map"] else None,
-            "ai": None,
-        },
-        out,
-    )
+    payload = {
+        "trace_path": path,
+        "baseline_path": baseline or "",
+        "diagnosis": diagnose(_load(path, _one(opts, "--run")), _baseline(opts)),
+        "mapping": [{"source": s, "target": t} for s, t in _mappings(opts["--map"])],
+        "verify": _verify(path, opts) if opts["--map"] else None,
+        "ai": None,
+    }
+    _write(out, lambda: write_report(payload, out))
     print(f"Report written to {out}")
     return 0
 
@@ -239,7 +275,7 @@ def cmd_report(args):
 def cmd_demo(args):
     """The whole journey on the bundled example: import, diagnose, repair, verify, report."""
     _, opts = _options(args, {"--out": "a PATH"}, trace=False)
-    out = _last(opts["--out"])
+    out = _one(opts, "--out")
     failed_path = os.path.join(EXAMPLES, "n8n-crm-sync-failed.json")
     baseline_path = os.path.join(EXAMPLES, "n8n-crm-sync-ok.json")
     regression_path = os.path.join(EXAMPLES, "n8n-crm-sync-regressions.json")
@@ -254,7 +290,7 @@ def cmd_demo(args):
     heading(f"1. Import {os.path.basename(failed_path)}")
     print(f"Recognized as: {FORMAT_LABELS[failed['source']]}, {len(failed['steps'])} steps run")
     first_diagnosis = diagnose(failed)
-    sys.stdout.write(format_timeline(failed, first_diagnosis))
+    sys.stdout.write(redact(format_timeline(failed, first_diagnosis)))
 
     baseline = _load(baseline_path)
     diagnosis = diagnose(failed, baseline)
@@ -279,20 +315,22 @@ def cmd_demo(args):
         # a link someone else planted.
         handle, out = tempfile.mkstemp(prefix="plumbdoctor-demo-", suffix=".html")
         os.close(handle)
-    write_report(
-        {
-            "trace_path": os.path.basename(failed_path),
-            "baseline_path": os.path.basename(baseline_path),
-            "diagnosis": diagnosis,
-            "mapping": [{"source": s, "target": t} for s, t in mappings],
-            "verify": result,
-            "ai": None,
-        },
-        out,
-    )
+    payload = {
+        "trace_path": os.path.basename(failed_path),
+        "baseline_path": os.path.basename(baseline_path),
+        "diagnosis": diagnosis,
+        "mapping": [{"source": s, "target": t} for s, t in mappings],
+        "verify": result,
+        "ai": None,
+    }
+    _write(out, lambda: write_report(payload, out))
     heading("5. Report")
     print(f"Written to {out}")
-    print(f"\nOpen the same run in the desktop app: plumbdoctor-gui \"{failed_path}\"")
+    if find_spec("PySide6") is not None:
+        print(f"\nOpen the same run in the desktop app: plumbdoctor-gui \"{failed_path}\"")
+    else:
+        print("\nThe desktop app needs the gui extra: pip install "
+              '"plumbdoctor[gui] @ git+https://github.com/plumbnote/plumbdoctor"')
     return 0 if result["passed"] else 1
 
 

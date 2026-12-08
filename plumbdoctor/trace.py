@@ -17,6 +17,8 @@ _SENSITIVE_PHRASES = [
     ["auth"], ["bearer"], ["cookie"], ["cookies"], ["credential"], ["credentials"],
     ["jwt"], ["signature"], ["ssn"], ["social", "security"], ["credit", "card"],
     ["card", "number"], ["cvv"], ["cvc"], ["private", "key"],
+    ["account", "key"], ["subscription", "key"], ["session", "id"], ["sessionid"],
+    ["passcode"], ["otp"], ["dsn"], ["connection", "string"], ["connectionstring"],
 ]
 # accessToken, refreshtoken, clientsecret, userpassword, xapikey ...
 _SENSITIVE_SUFFIXES = ("token", "secret", "password", "passwd", "apikey")
@@ -32,6 +34,10 @@ _VALUE_PATTERNS = [
     # pk_customer_account_id stay readable.
     (re.compile(r"\b(?:sk|pk|rk)(?:-|_(?:live|test)_)(?=[A-Za-z0-9_-]*[0-9])"
                 r"[A-Za-z0-9_-]{16,}"), "[REDACTED]"),
+    # OpenAI-style keys are long enough that a digit is not needed to tell them apart.
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{32,}"), "[REDACTED]"),
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+                re.S), "[REDACTED PRIVATE KEY]"),
     (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
                 r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})"), "[REDACTED]"),
     # Up to the last "@": a password may itself hold "/" or "@". A port
@@ -187,6 +193,10 @@ def _check_depth(value, depth=0):
         _check_depth(item, depth + 1)
 
 
+class EmptyTraceError(ValueError):
+    """A run with no steps: nothing to diagnose. The CLI exits 3 for it."""
+
+
 def _is_run(value):
     """True for something that is one run on its own, not a list of steps."""
     from .importers import detect
@@ -239,7 +249,8 @@ def load_document(path):
     ``{"runs": [...]}`` / ``{"traces": [...]}``. ``.jsonl`` accepts one JSON
     value per non-empty line. Runs exported by a supported tool (see
     plumbdoctor.importers) are converted. A file with no runs, a file over
-    MAX_TRACE_BYTES, or one nested too deeply raises ValueError.
+    MAX_TRACE_BYTES, or one nested too deeply raises ValueError; a run with no
+    steps raises EmptyTraceError.
     """
     if os.path.getsize(path) > MAX_TRACE_BYTES:
         raise ValueError(
@@ -262,7 +273,16 @@ def load_document(path):
     if not runs:
         raise ValueError("trace file has no runs")
 
-    return [_normalize_envelope(run) for run in runs]
+    envelopes = [_normalize_envelope(run) for run in runs]
+    for number, envelope in enumerate(envelopes, start=1):
+        if not envelope["steps"]:
+            # An empty or truncated export must never read as a healthy run.
+            where = f"run {number} of the trace" if len(envelopes) > 1 else "the trace"
+            raise EmptyTraceError(
+                f"{where} has no steps, so there is nothing to diagnose. "
+                "Check that the export is complete."
+            )
+    return envelopes
 
 
 def load_trace(path):

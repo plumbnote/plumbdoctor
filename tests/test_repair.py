@@ -107,7 +107,7 @@ class VerifyTests(unittest.TestCase):
         self.assertFalse(result["regressions"][0]["before_ok"])
         output = format_verify(result)
         self.assertIn("Repair rejected", output)
-        self.assertIn("Regression 0 failed", output)
+        self.assertIn("Regression 1 failed", output)
 
     def test_verify_format_pass(self):
         failed = {
@@ -156,7 +156,7 @@ class VerifyTests(unittest.TestCase):
         }
         result = verify(failed, [("contact_email", "email")], [healthy, broken])
         self.assertFalse(result["passed"])
-        self.assertIn("Regression 1 failed", format_verify(result))
+        self.assertIn("Regression 2 failed", format_verify(result))
 
     def test_load_regressions_demo_fixture(self):
         from plumbdoctor.repair import load_regressions
@@ -204,7 +204,7 @@ class VerifyTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(result.returncode, 1)
-            self.assertIn("Regression 0 failed", result.stdout)
+            self.assertIn("Regression 1 failed", result.stdout)
         finally:
             os.unlink(path)
 

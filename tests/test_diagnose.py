@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from plumbdoctor.diagnose import diagnose, format_diagnosis, diagnosis_to_dict
+from plumbdoctor.diagnose import diagnose, format_diagnosis
 from plumbdoctor.trace import load_trace
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
