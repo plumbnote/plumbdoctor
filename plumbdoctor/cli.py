@@ -78,6 +78,14 @@ def _load(path, run=None):
     return runs[index - 1]
 
 
+def _output(out, *inputs):
+    """Refuse an --out that would overwrite one of the command's own input files."""
+    for path in inputs:
+        if path and os.path.exists(out) and os.path.samefile(out, path):
+            raise _Usage(f"--out would overwrite the input file {path}")
+    return out
+
+
 def _mappings(pairs):
     mappings = []
     for pair in pairs:
@@ -142,7 +150,7 @@ def cmd_import(args):
     if out is None:
         sys.stdout.write(text)
     else:
-        with open(out, "w", encoding="utf-8") as f:
+        with open(_output(out, path), "w", encoding="utf-8") as f:
             f.write(text)
     return 0
 
@@ -209,6 +217,7 @@ def cmd_report(args):
     if out is None:
         raise _Usage("report requires --out PATH")
     baseline = _last(opts["--baseline"])
+    _output(out, path, baseline, *opts["--regression"])
     write_report(
         {
             "trace_path": path,
@@ -230,9 +239,7 @@ def cmd_report(args):
 def cmd_demo(args):
     """The whole journey on the bundled example: import, diagnose, repair, verify, report."""
     _, opts = _options(args, {"--out": "a PATH"}, trace=False)
-    out = _last(opts["--out"]) or os.path.join(
-        tempfile.gettempdir(), "plumbdoctor-demo-report.html"
-    )
+    out = _last(opts["--out"])
     failed_path = os.path.join(EXAMPLES, "n8n-crm-sync-failed.json")
     baseline_path = os.path.join(EXAMPLES, "n8n-crm-sync-ok.json")
     regression_path = os.path.join(EXAMPLES, "n8n-crm-sync-regressions.json")
@@ -267,6 +274,11 @@ def cmd_demo(args):
     heading(f"4. Simulate the repair on the failed run and {len(regressions)} regression runs")
     sys.stdout.write(format_verify(redact(result)))
 
+    if out is None:
+        # A fresh private file: a fixed name in the shared temp folder could be
+        # a link someone else planted.
+        handle, out = tempfile.mkstemp(prefix="plumbdoctor-demo-", suffix=".html")
+        os.close(handle)
     write_report(
         {
             "trace_path": os.path.basename(failed_path),

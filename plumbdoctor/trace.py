@@ -24,13 +24,19 @@ _SENSITIVE_SUFFIXES = ("token", "secret", "password", "passwd", "apikey")
 # Secrets inside string values, whatever the key is called. Best effort: these
 # are the well-known shapes, not every possible credential.
 _VALUE_PATTERNS = [
-    (re.compile(r"\b(Bearer|Basic)\s+(?:(?=[^ ]*[0-9])[A-Za-z0-9._~+/=-]{8,}"
-                r"|[A-Za-z0-9._~+/=-]{20,})", re.I), r"\1 [REDACTED]"),
+    # A token has a digit or an inner capital; prose ("Basic authentication") has neither.
+    (re.compile(r"\b((?i:Bearer|Basic))\s+(?=[A-Za-z0-9._~+/=-]*[0-9]|[A-Za-z0-9._~+/=-]+[A-Z])"
+                r"[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"), "[REDACTED]"),
-    (re.compile(r"\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}"), "[REDACTED]"),
+    # sk-..., sk_live_..., pk_test_..., with a digit: field names such as
+    # pk_customer_account_id stay readable.
+    (re.compile(r"\b(?:sk|pk|rk)(?:-|_(?:live|test)_)(?=[A-Za-z0-9_-]*[0-9])"
+                r"[A-Za-z0-9_-]{16,}"), "[REDACTED]"),
     (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
                 r"|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})"), "[REDACTED]"),
-    (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://[REDACTED]@"),
+    # Up to the last "@": a password may itself hold "/" or "@". A port
+    # (digits, then the path) is not a password.
+    (re.compile(r"""://[^/\s:@]+:(?!\d+[/?#])[^\s"'<>]+@"""), "://[REDACTED]@"),
     (re.compile(r"([?&](?:api[_-]?key|key|token|access_token|secret|signature|sig"
                 r"|password|auth)=)[^&\s#]+", re.I), r"\1[REDACTED]"),
 ]
@@ -55,11 +61,28 @@ def is_sensitive_key(key):
     return False
 
 
+# name=value, name: value, "name": "value" inside text (headers, connection
+# strings, JSON quoted in an error). Masked when the name is a sensitive key.
+_ASSIGNMENT = re.compile(
+    r"""(?<![\w-])(["']?)([A-Za-z][\w-]*)\1(\s*[:=]\s*["']?)([^\s"'&;,}\]]+)"""
+)
+
+
+def _mask_assignment(match):
+    quote, key, separator, value = match.groups()
+    # "Authorization: Bearer x": the scheme stays, the token rule masks x.
+    if (value.lower() in ("bearer", "basic") or value.startswith("[REDACTED")
+            or not is_sensitive_key(key)):
+        return match.group(0)
+    return f"{quote}{key}{quote}{separator}[REDACTED]"
+
+
 def scrub_text(text):
-    """Mask secret-shaped substrings (bearer tokens, JWTs, key prefixes, URL credentials)."""
+    """Mask secret-shaped substrings: bearer tokens, JWTs, key prefixes, URL
+    credentials, and values assigned to a sensitive name."""
     for pattern, replacement in _VALUE_PATTERNS:
         text = pattern.sub(replacement, text)
-    return text
+    return _ASSIGNMENT.sub(_mask_assignment, text)
 
 
 def redact(value):
@@ -71,8 +94,10 @@ def redact(value):
     """
     if isinstance(value, dict):
         result = {}
+        # Header lists (n8n, HAR): {"name": "X-API-Key", "value": "..."}.
+        named = next((value[n] for n in ("name", "key") if isinstance(value.get(n), str)), "")
         for k, v in value.items():
-            if is_sensitive_key(k):
+            if is_sensitive_key(k) or (k == "value" and is_sensitive_key(named)):
                 result[k] = "[REDACTED]"
             else:
                 result[k] = redact(v)

@@ -24,7 +24,12 @@ an issue with a redacted sample.
   `$json["field"]` in the node's expression parameters (from `workflowData.nodes`) and treats
   those top-level fields as inputs the node reads. Because that contract is inferred:
   - a missing field only counts when the run has a recorded error at or after that node;
-  - with a baseline run, a field the good run also lacked is treated as optional.
+  - with a baseline run, a field the good run also lacked is treated as optional;
+  - a field in an expression with a fallback or a guard (`||`, `??`, `?.`, a ternary) is
+    optional and never counts.
+- **Failed executions:** when the execution has `status` `error` or `crashed`, or
+  `data.resultData.error`, and no node recorded an error, the step named by
+  `lastNodeExecuted` (else the last step) is marked failed with that message.
 - **Limits:** only item 0 of the first input; no `$('Node').item`, `$node[...]` or `$input`
   references; code inside Code nodes is not analysed; binary data is ignored.
 
@@ -48,6 +53,8 @@ an issue with a redacted sample.
 - **Recognized by:** a top-level `task_instances` list.
 - **Steps:** one per task instance, ordered by `start_date` (tasks that never started come last).
 - **Status, timing:** `state`, `start_date`, `duration`.
+- **Partial exports:** the API pages its results. When `total_entries` is larger than the
+  number of task instances in the file, every result carries a "Partial export" warning.
 - **Limits:** this export carries no task inputs, outputs or error text. PlumbDoctor shows the
   timeline and the first failed task, and says the cause is not in the trace. There are no
   candidate mappings and nothing to simulate. Read the task log for the error.

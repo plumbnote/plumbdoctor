@@ -408,10 +408,11 @@ class TracePage(QWidget):
         if not d:
             self._status.setText("")
             return
-        if d.get("ok"):
-            self._status.setText("No broken handoff detected.")
-            return
         d = redact(d)
+        warnings = "".join(f" Warning: {text}" for text in d.get("warnings") or [])
+        if d.get("ok"):
+            self._status.setText("No broken handoff detected." + warnings)
+            return
         if d.get("missing_field") is not None:
             text = (
                 f"First broken handoff at step {d['step_index'] + 1} “{d.get('step_name')}”: "
@@ -422,7 +423,9 @@ class TracePage(QWidget):
                 f"First failure at step {d['step_index'] + 1} “{d.get('step_name')}”: "
                 "the tool recorded an error and no earlier input is missing."
             )
-        self._status.setText(text + " See Evidence for what is confirmed and what is inferred.")
+        self._status.setText(
+            text + " See Evidence for what is confirmed and what is inferred." + warnings
+        )
 
     def inspector_text(self) -> str:
         """Concatenated visible inspector labels (for tests)."""

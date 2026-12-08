@@ -320,13 +320,19 @@ class EvidencePage(QWidget):
 
     def _on_ask_ai_clicked(self) -> None:
         """Nothing leaves the machine unless the user confirms this request."""
-        if self._diagnosis is not None:
-            from plumbdoctor.ai import describe_request
+        if self._diagnosis is None:
+            self.ask_ai()  # no trace loaded: reports that, sends nothing
+            return
+        from plumbdoctor.ai import describe_request
 
-            request = describe_request(self._diagnosis)
-            if request is not None and not self._confirm_ai(request):
-                return
-        self.ask_ai()
+        request = describe_request(self._diagnosis)
+        if request is None:
+            # No dialog was shown, so nothing may be sent: do not call ask_ai.
+            self._show_ai_result(
+                {"available": False, "provider": None, "text": "", "error": "not configured"}
+            )
+        elif self._confirm_ai(request):
+            self.ask_ai()
 
     def ask_ai(self) -> dict:
         """Call diagnose_with_ai and display its response or error without crashing.
@@ -346,7 +352,9 @@ class EvidencePage(QWidget):
             result = diagnose_with_ai(
                 self._raw_envelope, self._baseline_raw, self._diagnosis
             )
+        return self._show_ai_result(result)
 
+    def _show_ai_result(self, result: dict) -> dict:
         self._ai_result = result
         if result.get("available"):
             provider = result.get("provider") or "AI"

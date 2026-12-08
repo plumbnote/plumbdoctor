@@ -42,12 +42,13 @@ LEGEND = (
 def _diagnosis_lines(diagnosis):
     if not diagnosis:
         return [("p", "Not run.")]
+    lines = [("p", f"Warning: {text}") for text in diagnosis.get("warnings") or []]
     if diagnosis.get("ok"):
-        return [("p", "No broken handoff.")]
+        return [("p", "No broken handoff.")] + lines
 
     index = diagnosis.get("step_index")
     number = f" (step {index + 1})" if isinstance(index, int) else ""
-    lines = [("li", f"Broken step: {diagnosis.get('step_name')}{number}")]
+    lines.append(("li", f"Broken step: {diagnosis.get('step_name')}{number}"))
     if diagnosis.get("missing_field") is not None:
         lines.append(("li", f"Missing input: {diagnosis.get('missing_field')}"))
     if diagnosis.get("error_step_name") is not None:

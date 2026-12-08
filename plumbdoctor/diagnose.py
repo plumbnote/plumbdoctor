@@ -28,16 +28,17 @@ REASONS = {
 
 
 def _baseline_step(baseline_steps, name, index):
-    """The baseline step to compare with: same position, else same name."""
+    """The baseline step with the same name, preferring the same position.
+
+    None when no step shares the name: a different step at the same position
+    says nothing about this one.
+    """
     if baseline_steps is None:
         return None
     by_index = baseline_steps[index] if index < len(baseline_steps) else None
     if by_index is not None and by_index.get("name") == name:
         return by_index
-    for step in baseline_steps:
-        if name and step.get("name") == name:
-            return step
-    return by_index
+    return next((s for s in baseline_steps if name and s.get("name") == name), None)
 
 
 def _rank_candidates(missing_field, inputs, aliases, baseline_step):
@@ -164,7 +165,6 @@ def diagnose(failed_envelope, baseline_envelope=None, count_status=True):
                 if required not in inputs
                 # inferred contract and the good run lacked it too: an optional reference
                 and not (inferred and baseline_inputs is not None
-                         and baseline_step.get("name") == step.get("name")
                          and required not in baseline_inputs)
             ]
             if missing:
@@ -180,7 +180,10 @@ def diagnose(failed_envelope, baseline_envelope=None, count_status=True):
 
     failed = count_status and error_index is not None
     at = broken if broken is not None else (error_index if failed else None)
+    warnings = failed_envelope.get("warnings")
     return {
+        # Set by an importer when the export is incomplete: shown with every result.
+        "warnings": [str(w) for w in warnings] if isinstance(warnings, list) else [],
         "ok": at is None,
         "step_index": at,
         "step_name": steps[at].get("name", "") if at is not None else None,
@@ -228,6 +231,7 @@ def format_diagnosis(diagnosis):
                 f"({cand['reason']}, score {cand['score']})"
             )
         lines += format_findings(diagnosis)
+    lines += [f"Warning: {text}" for text in diagnosis.get("warnings") or []]
 
     return "\n".join(lines) + "\n"
 
@@ -255,4 +259,5 @@ def format_timeline(envelope, diagnosis=None):
             f"{index + 1:>2}  {status.upper() if status == 'failed' else status:<15}  "
             f"{took:<8}  {step.get('name', '')}{note}"
         )
+    lines += [f"Warning: {text}" for text in diagnosis.get("warnings") or []]
     return "\n".join(lines) + "\n"

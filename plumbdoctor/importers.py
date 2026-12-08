@@ -62,15 +62,22 @@ def _error_text(error):
 
 
 def _json_refs(value, found):
-    """Collect top-level $json fields used by n8n expressions inside value."""
+    """Collect top-level $json fields that n8n expressions inside value need.
+
+    An expression with a fallback or a guard (``a || b``, ``??``, ``?.``, a
+    ternary) can work without any one of its fields, so it adds none.
+    """
     if isinstance(value, dict):
         value = list(value.values())
     if isinstance(value, list):
         for item in value:
             _json_refs(item, found)
     elif isinstance(value, str) and value.startswith("="):
-        for dotted, bracketed in _JSON_REF.findall(value):
-            found[dotted or bracketed] = None
+        for expression in re.findall(r"\{\{(.*?)\}\}", value, re.S) or [value]:
+            if "||" in expression or "?" in expression:
+                continue
+            for dotted, bracketed in _JSON_REF.findall(expression):
+                found[dotted or bracketed] = None
     return found
 
 
@@ -133,6 +140,22 @@ def _from_n8n(execution):
             step["duration_ms"] = duration
         steps.append(step)
 
+    # The execution failed as a whole (timeout, crash, error outside a node):
+    # it must not read as a clean run just because no node recorded an error.
+    result = execution["data"]["resultData"]
+    status = execution.get("status")
+    if (result.get("error") is not None or status in ("error", "crashed")) and not any(
+        step["status"] == "failed" for step in steps
+    ):
+        last = str(result.get("lastNodeExecuted") or "")
+        named = [step for step in steps if step["name"].split(" (run ")[0] == last]
+        if not named and not steps:
+            steps.append({"name": last or "(execution)", "required": [], "inputs": {}})
+        (named or steps)[-1].update(
+            status="failed",
+            error=_error_text(result.get("error") or f"n8n marked the execution {status}"),
+        )
+
     return {
         "source": "n8n",
         "contract": "inferred",
@@ -165,7 +188,15 @@ def _from_airflow(data):
         if isinstance(duration, (int, float)) and not isinstance(duration, bool):
             step["duration_ms"] = round(duration * 1000)
         steps.append(step)
-    return {"source": "airflow", "name": str(tasks[0].get("dag_id") or "") if tasks else "", "steps": steps}
+    envelope = {"source": "airflow", "name": str(tasks[0].get("dag_id") or "") if tasks else "", "steps": steps}
+    total = data.get("total_entries")
+    if isinstance(total, int) and not isinstance(total, bool) and total > len(tasks):
+        # The API pages its results: the failed task may be on a page not exported.
+        envelope["warnings"] = [
+            f"Partial export: {len(tasks)} of {total} task instances. A task that "
+            "is not in this file may have failed; export every page before trusting the result."
+        ]
+    return envelope
 
 
 def _tool_error(content):

@@ -21,9 +21,15 @@ Security
 - Redaction also covers camelCase and suffixed key names (`accessToken`, `clientSecret`), `cookie`, `pwd`, `auth`, `credentials`, and secrets inside values: bearer and basic tokens, JWTs, common key prefixes, URL credentials and secret query parameters. CLI output is redacted too.
 - Trace files over 50 MB or nested more than 100 levels are refused. Unreadable, malformed or wrongly typed files end with one `error:` line and exit code 2 instead of a traceback. A `required` given as a string is rejected instead of being read as one-letter fields.
 - The app shows trace and model text as plain text, never rich text. HTML reports carry a Content-Security-Policy that blocks all loading.
+- Redaction also masks values assigned to a sensitive name inside text (`Password=...;`, `X-Api-Key: ...`, `{"api_key": "..."}`), header lists shaped `{"name": ..., "value": ...}`, and URL passwords that contain `/` or `@`. Field names such as `pk_customer_account_id` are no longer masked.
+- The app sends nothing to an AI provider unless the consent dialog was shown and accepted.
+- `report` and `import` refuse an `--out` that is one of their input files. `demo` writes its default report to a fresh private temp file.
 
 Fixed
 - A bad file picked in an Open dialog showed nothing; it now shows a warning and keeps the current trace.
+- A baseline step is only used as evidence when it has the same name as the failed step.
+- An n8n execution that failed as a whole (timeout, crash) is reported as failed even when no node recorded an error. Fields behind a fallback (`$json.a || $json.b`) are no longer treated as required.
+- A paged Airflow export that holds only some of the task instances carries a "Partial export" warning.
 
 ## 1.1.1
 
