@@ -50,6 +50,12 @@ def verify(failed_envelope, mappings, regressions, baseline=None):
 
     regression_results = []
     for i, reg in enumerate(regressions):
+        # An inferred contract with no recorded error and no baseline has
+        # nothing to check against: say so instead of calling it a pass.
+        checked = not (
+            reg.get("contract") == "inferred" and baseline is None
+            and not any(step.get("status") == "failed" for step in reg["steps"])
+        )
         before_ok = check(reg)["ok"]
         after_ok = check(apply_mapping(reg, mappings))["ok"]
         conflict = any(
@@ -57,15 +63,18 @@ def verify(failed_envelope, mappings, regressions, baseline=None):
             for source, target in mappings
             for inputs in (step.get("inputs", {}) for step in reg["steps"])
         )
-        if conflict:
+        if not checked:
+            outcome = "no recorded error and no baseline to compare with"
+        elif conflict:
             outcome = "conflict: source and target both present with different values"
         elif not after_ok:
             outcome = "still missing an input"
         else:
             outcome = "inputs already satisfied" if before_ok else "fixed by the mapping"
-        reg_ok = after_ok and not conflict
+        reg_ok = checked and after_ok and not conflict  # an unchecked run cannot confirm a repair
         regression_results.append({
             "index": i,
+            "checked": checked,
             "before_ok": before_ok,
             "after_ok": after_ok,
             "ok": reg_ok,
@@ -101,19 +110,61 @@ def verify_notes(result):
             "was inferred from an expression. If it is optional, pass a successful "
             "run as the baseline: fields the good run also lacked are ignored."
         )
-    if not result.get("regressions"):
+    regressions = result.get("regressions") or []
+    if not regressions:
         notes.append("No regression runs were checked.")
+    else:
+        notes.append(
+            "A mapping only adds fields, so a regression run fails only when it is "
+            "still missing an input afterwards or already holds both fields with "
+            "different values (a conflict). A run that worked cannot fail any other way."
+        )
+    unchecked = unchecked_count(result)
+    if unchecked:
+        notes.append(
+            f"{unchecked} regression run(s) were not checked: the tool does not declare "
+            "required inputs and the run recorded no error, so the repair is not verified (exit 1). "
+            "Give a baseline run to compare them."
+        )
     return notes
+
+
+def unchecked_count(result):
+    """How many regression runs had nothing to check against (they do not fail a pass)."""
+    return sum(1 for reg in result.get("regressions") or [] if reg.get("checked") is False)
+
+
+def regression_verdict(reg):
+    """passed, failed or not checked, for display."""
+    if reg.get("checked") is False:
+        return "not checked"
+    return "passed" if reg.get("ok") else "failed"
+
+
+def verify_verdict(result):
+    """verified, not verified (nothing failed, but some runs could not be
+    checked) or rejected. The CLI, the report and the app all say this."""
+    if result.get("passed"):
+        return "verified"
+    regressions = result.get("regressions") or []
+    if (unchecked_count(result) and (result.get("diagnosis") or {}).get("ok")
+            and all(r.get("ok") or r.get("checked") is False for r in regressions)):
+        return "not verified"
+    return "rejected"
 
 
 def format_verify(result):
     """Format a VerifyResult as a string with a trailing newline."""
-    lines = [("Repair verified" if result["passed"] else "Repair rejected") + " (simulated)"]
-    lines.append(format_diagnosis(result["diagnosis"]).rstrip("\n"))
+    unchecked = unchecked_count(result)
+    heading = f"Repair {verify_verdict(result)} (simulated)"
+    if unchecked:
+        heading += f"; {unchecked} regression run(s) not checked"
+    lines = [heading]
+    # The step walk is noise here: the verdict and what is still missing matter.
+    lines.append(format_diagnosis(dict(result["diagnosis"], inspected_steps=[])).rstrip("\n"))
 
     for reg in result["regressions"]:
-        verdict = "passed" if reg["ok"] else "failed"
-        lines.append(f"Regression {reg['index']} {verdict}: {reg['outcome']}")
+        lines.append(f"Regression {reg['index'] + 1} {regression_verdict(reg)}: {reg['outcome']}")
     lines += verify_notes(result)
 
     return "\n".join(lines) + "\n"

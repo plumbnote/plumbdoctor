@@ -18,8 +18,11 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_version_flag_matches_package_and_pyproject(capsys):
     assert main(["--version"]) == 0
     assert capsys.readouterr().out.strip() == f"plumbdoctor {__version__}"
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["version"] == __version__
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    # One source of truth: the package version is read from plumbdoctor/__init__.py.
+    assert pyproject["project"]["dynamic"] == ["version"]
+    assert pyproject["tool"]["setuptools"]["dynamic"]["version"] == {
+        "attr": "plumbdoctor.__version__"}
 
 
 def test_help_lists_every_command(capsys):

@@ -33,8 +33,9 @@ THEMES = {
         "fg": "#1a1d23",
         "fg_muted": "#5f6368",
         "border": "#d0d4d9",
-        "accent": ACCENT,
-        "accent_fg": "#0d1117",
+        # #79ccf3 is 1.65:1 on this background; this one is about 5:1 (WCAG 1.4.11).
+        "accent": "#0b6fa4",
+        "accent_fg": "#ffffff",
         "broken_bg": "#ffebee",
         "broken_fg": "#b71c1c",
         "broken_border": "#e53935",
@@ -98,6 +99,11 @@ QFrame#sidebar {{
     border-right: 1px solid {t["border"]};
 }}
 
+/* Without this the generic QWidget rule paints a page-coloured box behind "AI: off". */
+QFrame#sidebar QLabel {{
+    background-color: transparent;
+}}
+
 QPushButton {{
     background-color: {t["bg_elevated"]};
     color: {t["fg"]};
@@ -107,6 +113,31 @@ QPushButton {{
 }}
 
 QPushButton:hover {{
+    border-color: {t["accent"]};
+}}
+
+/* A visible focus ring for keyboard users. */
+QPushButton:focus,
+QComboBox:focus,
+QLineEdit:focus,
+QPlainTextEdit:focus,
+QTableWidget:focus,
+QCheckBox:focus,
+QFrame#timeline-row:focus,
+QFrame#broken-step:focus {{
+    border: 2px solid {t["accent"]};
+}}
+
+QCheckBox::indicator {{
+    width: 14px;
+    height: 14px;
+    border: 1px solid {t["fg_muted"]};
+    border-radius: 3px;
+    background-color: {t["bg_elevated"]};
+}}
+
+QCheckBox::indicator:checked {{
+    background-color: {t["accent"]};
     border-color: {t["accent"]};
 }}
 

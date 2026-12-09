@@ -20,10 +20,16 @@ an issue with a redacted sample.
   `startTime`, `executionTime`.
 - **Inputs:** the JSON of the first item the node received from its first source node
   (`source[0].previousNode`).
-- **Required inputs:** n8n does not declare them. PlumbDoctor reads `$json.field` and
-  `$json["field"]` in the node's expression parameters (from `workflowData.nodes`) and treats
-  those top-level fields as inputs the node reads. Because that contract is inferred:
+- **Required inputs:** n8n does not declare them. PlumbDoctor reads `$json.field`,
+  `$json["field"]` and the same on `$input.item.json`, `$input.first().json` and
+  `$input.last().json` in the node's expression parameters (from `workflowData.nodes`) and
+  treats those top-level fields as inputs the node reads. References to another node's output
+  (`$('Node').item.json.x`, `$node["Node"].json.x`) are not checked, because that output is not
+  necessarily this node's input. Because that contract is inferred:
   - a missing field only counts when the run has a recorded error at or after that node;
+  - when a repair is simulated with a baseline run, every node of a regression run is compared
+    with it; without a baseline, a regression run with no recorded error is reported as
+    "not checked";
   - with a baseline run, a field the good run also lacked is treated as optional;
   - a field in an expression with a fallback or a guard (`||`, `??`, `?.`, a ternary) is
     optional and never counts.

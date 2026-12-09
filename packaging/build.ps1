@@ -24,16 +24,16 @@ Push-Location $root
 $previousPlatform = $env:QT_QPA_PLATFORM
 try {
     # PySide6-Addons is deliberately neither checked for nor required.
-    foreach ($package in @("PySide6-Essentials", "pyinstaller")) {
+    # keyring: the app reads AI keys from the OS keyring, so it must be bundled.
+    foreach ($package in @("PySide6-Essentials", "pyinstaller", "keyring")) {
         & $Python -c "import importlib.metadata as m, sys; m.version(sys.argv[1])" $package
         if ($LASTEXITCODE -ne 0) {
-            throw "$package is not installed. Run: pip install -e "".[gui,dev]"""
+            throw "$package is not installed. Run: pip install -e "".[gui,dev,ai]"""
         }
     }
 
     if (-not $SkipSelftest) {
         $env:QT_QPA_PLATFORM = "offscreen"
-        Invoke-Step "unittest" @("-m", "unittest", "discover", "-s", "tests", "-v")
         Invoke-Step "pytest" @("-m", "pytest", "-q")
     }
 

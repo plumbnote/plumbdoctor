@@ -11,6 +11,7 @@ from unittest import mock
 from plumbdoctor import ai
 
 KEY = "sk-test-0123456789"
+REAL_HTTP_POST = ai._http_post  # captured before setUp patches it
 DIAGNOSIS = {"ok": False, "missing_field": "email", "token": "trace-secret"}
 
 
@@ -46,34 +47,96 @@ class AITests(unittest.TestCase):
                 "default_model": "test-model", "secret": "keyring"}
 
     def _ask(self):
-        return ai.diagnose_with_ai({}, None, DIAGNOSIS, home=self.home)
+        return ai.diagnose_with_ai(DIAGNOSIS, home=self.home)
 
-    def _assert_not_configured(self):
-        self.assertEqual(
-            self._ask(),
-            {"available": False, "provider": None, "text": "",
-             "error": "not configured"},
-        )
+    def _assert_unavailable(self, reason):
+        result = self._ask()
+        self.assertFalse(result["available"])
+        self.assertIn(reason, result["error"])
+        self.assertEqual(result["text"], "")
         self.post.assert_not_called()
+        return result
 
     def test_missing_file(self):
-        self._assert_not_configured()
+        self._assert_unavailable("no providers.json in")
 
     def test_malformed_files(self):
-        for text in ("{bad", "[]", "{}", '{"providers": []}', '{"providers": {}}'):
+        self._write_config("{bad")
+        self._assert_unavailable("could not be read as JSON")
+        for text in ("[]", "{}", '{"providers": []}', '{"providers": {}}'):
             with self.subTest(text=text):
                 self._write_config(text)
-                self._assert_not_configured()
+                self._assert_unavailable("no supported provider is enabled")
 
     def test_no_key(self):
         self._config({"openai": self._provider()})
         self.keyring.return_value = None
-        self._assert_not_configured()
+        result = self._assert_unavailable("no key for openai")
+        self.assertEqual(result["provider"], "openai")
+
+    def test_no_key_without_keyring_names_the_extra(self):
+        self._config({"openai": self._provider()})
+        self.keyring.return_value = None
+        with mock.patch.object(ai, "find_spec", return_value=None):
+            self._assert_unavailable("plumbdoctor[ai]")
 
     def test_disabled_provider(self):
         self._config({"openai": self._provider(enabled=False)}, "openai")
-        self._assert_not_configured()
+        self._assert_unavailable("no supported provider is enabled")
         self.keyring.assert_not_called()
+
+    def test_missing_model_is_named(self):
+        provider = self._provider()
+        del provider["default_model"]
+        self._config({"openai": provider})
+        self._assert_unavailable("default_model is missing for openai")
+
+    def test_ask_ai_picks_the_provider_the_sidebar_shows(self):
+        from plumbdoctor.providers import sync_providers
+        self._config({"anthropic": self._provider(), "openai": self._provider()}, "anthropic")
+        self.assertEqual(sync_providers(self.home)["provider"], "openai")
+        self.assertEqual(ai.describe_request(DIAGNOSIS, self.home)["provider"], "openai")
+        self.assertEqual(self._ask()["provider"], "openai")
+
+    def test_keyring_lookup_uses_the_bare_provider_id(self):
+        # SU-01: the shared contract is service "plumbnote", username "<id>".
+        self._config({"groq": self._provider("https://api.groq.com/openai/v1")})
+        self._ask()
+        self.keyring.assert_called_with("groq")
+        self.assertEqual(ai._KEYRING_SERVICE, "plumbnote")
+
+    def test_describe_request_explains_why_nothing_would_be_sent(self):
+        request = ai.describe_request(DIAGNOSIS, self.home)
+        self.assertFalse(request["available"])
+        self.assertIn("providers.json", request["error"])
+
+    def test_sends_exactly_the_confirmed_request(self):
+        self._config({"openai": self._provider()})
+        request = ai.describe_request(DIAGNOSIS, self.home)
+        self.assertTrue(ai.diagnose_with_ai(DIAGNOSIS, self.home, request)["available"])
+        sent = json.loads(self.post.call_args.args[2])["messages"][-1]["content"]
+        self.assertEqual(sent, request["payload"])
+
+    def test_settings_changed_after_consent_are_not_used(self):
+        self._config({"openai": self._provider()})
+        request = ai.describe_request(DIAGNOSIS, self.home)
+        self._config({"openai": self._provider("https://elsewhere.example/v1")})
+        result = ai.diagnose_with_ai(DIAGNOSIS, self.home, request)
+        self.assertFalse(result["available"])
+        self.assertIn("changed after you confirmed", result["error"])
+        self.post.assert_not_called()
+
+    def test_local_ollama_needs_no_key(self):
+        self.keyring.return_value = None
+        for url in ("http://localhost:11434/v1", "http://[::1]:11434/v1"):
+            self._config({"ollama": self._provider(url)})
+            self.assertTrue(self._ask()["available"], url)
+            self.assertNotIn("Authorization", self.post.call_args.args[1])
+
+    def test_remote_ollama_still_needs_a_key(self):
+        self.keyring.return_value = None
+        self._config({"ollama": self._provider("https://ollama.example.com/v1")})
+        self._assert_unavailable("no key for ollama")
 
     def test_success_sends_only_redacted_diagnosis(self):
         self._config({"openai": self._provider()}, "openai")
@@ -100,14 +163,12 @@ class AITests(unittest.TestCase):
     def test_home_comes_from_environment(self):
         self._config({"openai": self._provider()})
         with mock.patch.dict(os.environ, {"PLUMBNOTE_HOME": self.home}):
-            result = ai.diagnose_with_ai({}, None, DIAGNOSIS)
+            result = ai.diagnose_with_ai(DIAGNOSIS)
         self.assertTrue(result["available"])
 
     def test_other_provider_ids_have_no_transport(self):
         self._config({"gemini": self._provider()})
-        result = self._ask()
-        self.assertEqual(result["error"], "provider transport not enabled")
-        self.assertFalse(result["available"])
+        self._assert_unavailable("no supported provider is enabled")
         self.keyring.assert_not_called()
         self.post.assert_not_called()
 
@@ -127,7 +188,7 @@ class AITests(unittest.TestCase):
         for provider_id, url in cases:
             with self.subTest(url=url):
                 self._config({provider_id: self._provider(url)})
-                self.assertEqual(self._ask()["error"], "base_url is not allowed")
+                self.assertIn("must be an https URL", self._ask()["error"])
         self.post.assert_not_called()
 
     def test_ollama_loopback_http_is_allowed(self):
@@ -162,8 +223,37 @@ class AITests(unittest.TestCase):
             self.assertEqual(self._ask()["error"], "invalid provider response")
 
     def test_redirects_are_refused(self):
-        self.assertIsNone(ai._NoRedirect().redirect_request(
-            None, None, 307, "", {}, "https://elsewhere.example/"))
+        # A real opener against a local server that answers 302: the target
+        # must never be requested (and so never sees the key).
+        import http.server
+        import threading
+
+        hits = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                hits.append(self.path)
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))  # drain the body first
+                self.send_response(302)
+                self.send_header("Location", "/stolen")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_GET = do_POST
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        url = f"http://127.0.0.1:{server.server_port}/v1/chat/completions"
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            REAL_HTTP_POST(url, {"Authorization": f"Bearer {KEY}"}, b"{}", 5)
+        self.assertEqual(caught.exception.code, 302)
+        self.assertEqual(hits, ["/v1/chat/completions"])
 
     def test_dpapi_only_when_file_exists(self):
         self._config({"openai": self._provider()})

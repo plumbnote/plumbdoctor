@@ -3,7 +3,7 @@
 import html
 import json
 
-from .repair import verify_notes
+from .repair import regression_verdict, unchecked_count, verify_notes, verify_verdict
 from .trace import redact
 
 _KEYS = ("trace_path", "baseline_path", "diagnosis", "mapping", "verify", "ai")
@@ -74,15 +74,19 @@ def _mapping_lines(mapping):
 def _verify_lines(result):
     if not result:
         return [("p", "Not run.")]
-    lines = [("p", f"Result: {'Pass' if result.get('passed') else 'Fail'} (simulation)")]
+    unchecked = unchecked_count(result)
+    note = f"; {unchecked} regression run(s) not checked" if unchecked else ""
+    word = {"verified": "Pass", "not verified": "Not verified"}.get(verify_verdict(result), "Fail")
+    lines = [("p", f"Result: {word} (simulation{note})")]
     after = result.get("diagnosis") or {}
     if after and not after.get("ok"):
         lines.append(("li", f"Failed trace still misses {after.get('missing_field')} "
                             f"in {after.get('step_name')}"))
     for reg in result.get("regressions") or []:
-        status = "pass" if reg.get("ok") else "fail"
         outcome = f" ({reg['outcome']})" if reg.get("outcome") else ""
-        lines.append(("li", f"Regression {reg.get('index')}: {status}{outcome}"))
+        index = reg.get("index")
+        number = index + 1 if isinstance(index, int) else index
+        lines.append(("li", f"Regression {number}: {regression_verdict(reg)}{outcome}"))
     return lines + [("li", note) for note in verify_notes(result)]
 
 
@@ -186,14 +190,16 @@ def render_report(payload, fmt):
 
 
 def write_report(payload, path):
-    """Write a UTF-8 report. .md selects Markdown, .html selects HTML, else JSON."""
+    """Write a UTF-8 report. The extension picks the format: .json, .md or .html."""
     lower = str(path).lower()
     if lower.endswith((".md", ".markdown")):
         fmt = "markdown"
     elif lower.endswith((".html", ".htm")):
         fmt = "html"
-    else:
+    elif lower.endswith(".json"):
         fmt = "json"
+    else:
+        raise ValueError("report file name must end in .json, .md or .html")
     text = render_report(payload, fmt)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
