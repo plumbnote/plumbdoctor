@@ -10,8 +10,10 @@ a key pasted as a provider name is never returned.
 """
 
 import json
-import os
 from pathlib import Path
+
+from plumbnote_common.paths import settings_path
+from plumbnote_common.providers import read_providers
 
 from plumbdoctor.ai import _config_dir, _select_transport_provider
 
@@ -40,12 +42,7 @@ def sync_providers(home=None):
     with ``error`` set to ``"not configured"``.
     """
     try:
-        directory = _config_dir(home)
-        path = os.path.join(directory, "providers.json")
-
-        with open(path, "r", encoding="utf-8-sig") as f:
-            config = json.load(f)
-
+        config = read_providers(_config_dir(home))
         provider, enabled = _select_transport_provider(config)
         if provider is None:
             return {
@@ -72,8 +69,7 @@ def sync_providers(home=None):
 
 def default_settings_path(home=None):
     """Return ``<home>/settings.json`` or ``~/.plumbnote/settings.json``."""
-    directory = _config_dir(home)
-    return Path(directory) / "settings.json"
+    return settings_path(_config_dir(home))
 
 
 def load_theme_preference(path=None, home=None):

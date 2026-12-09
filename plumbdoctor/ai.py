@@ -7,17 +7,21 @@ messages say what to fix and never contain the key.
 
 import json
 import os
-import sys
 import urllib.error
 from importlib.util import find_spec
 import urllib.parse
 import urllib.request
 
+from plumbnote_common import paths as shared_paths
+from plumbnote_common import secrets as shared_secrets
+from plumbnote_common.providers import select_provider
+from plumbnote_common.redact import redact as redact_secret
+
 from .trace import redact
 
 TIMEOUT_SECONDS = 20
 _MAX_RESPONSE_BYTES = 1_000_000
-_KEYRING_SERVICE = "plumbnote"
+_KEYRING_SERVICE = shared_secrets.SERVICE
 _TRANSPORT_IDS = ("openai", "groq", "openrouter", "ollama", "z.ai", "zai")
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 _SYSTEM_PROMPT = (
@@ -39,10 +43,7 @@ def _result(provider=None, text="", error=None):
 def _config_dir(home):
     if home is not None:
         return os.fspath(home)
-    override = os.environ.get("PLUMBNOTE_HOME")
-    if override:
-        return override
-    return os.path.join(os.path.expanduser("~"), ".plumbnote")
+    return os.fspath(shared_paths.plumbnote_home())
 
 
 def _select_transport_provider(config):
@@ -52,86 +53,30 @@ def _select_transport_provider(config):
     pasted as a provider name is never returned because it is not a
     transport id. The sidebar status and Ask AI both use this, so they agree.
     """
-    providers = config.get("providers") if isinstance(config, dict) else None
-    if not isinstance(providers, dict):
-        return None, []
-    enabled = [
-        name
-        for name, settings in providers.items()
-        if name in _TRANSPORT_IDS
-        and isinstance(settings, dict)
-        and settings.get("enabled") is True
-    ]
-    if not enabled:
-        return None, []
-    defaults = config.get("defaults") if isinstance(config, dict) else None
-    preferred = defaults.get("plumbdoctor") if isinstance(defaults, dict) else None
-    name = preferred if preferred in enabled else enabled[0]
-    return name, enabled
+    return select_provider(config, "plumbdoctor", _TRANSPORT_IDS)
 
 
 def _keyring_get(provider_id):
-    try:
-        import keyring
-
-        return keyring.get_password(_KEYRING_SERVICE, provider_id)
-    except Exception:
-        # Not installed, locked, or no usable backend: same as having no key.
-        return None
+    # Not installed, locked, or no usable backend: same as having no key.
+    return shared_secrets.keyring_get(provider_id, _KEYRING_SERVICE)
 
 
 def _dpapi_unprotect(blob):
-    """Decrypt a current-user DPAPI blob. Windows only."""
-    import ctypes
-    from ctypes import wintypes
-
-    class DataBlob(ctypes.Structure):
-        _fields_ = [
-            ("size", wintypes.DWORD),
-            ("data", ctypes.POINTER(ctypes.c_char)),
-        ]
-
-    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-    kernel32.LocalFree.restype = ctypes.c_void_p
-
-    buffer = ctypes.create_string_buffer(blob, len(blob))
-    source = DataBlob(len(blob), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char)))
-    target = DataBlob()
-    # 0x1 is CRYPTPROTECT_UI_FORBIDDEN.
-    if not crypt32.CryptUnprotectData(
-        ctypes.byref(source), None, None, None, None, 0x1, ctypes.byref(target)
-    ):
-        return None
-    try:
-        return ctypes.string_at(target.data, target.size)
-    finally:
-        kernel32.LocalFree(target.data)
-
-
-def _dpapi_get(directory, provider_id):
-    path = os.path.join(directory, "secrets", f"{provider_id}.bin")
-    if sys.platform != "win32" or not os.path.isfile(path):
-        return None
-    try:
-        with open(path, "rb") as f:
-            plain = _dpapi_unprotect(f.read())
-        if plain is None:
-            return None
-        encoding = "utf-16-le" if b"\x00" in plain else "utf-8-sig"
-        return plain.decode(encoding).lstrip("﻿").rstrip("\x00")
-    except Exception:
-        return None
+    """Decrypt a current-user DPAPI blob. Windows only; None on failure."""
+    return shared_secrets.dpapi_unprotect(blob)
 
 
 def _read_key(directory, provider_id):
     # The shared contract: keyring service "plumbnote", username = the bare
-    # provider id; PlumbCenter's Windows fallback file secrets/<id>.bin.
-    key = _keyring_get(provider_id) or _dpapi_get(directory, provider_id)
-    if not isinstance(key, str):
-        return None
-    return key.strip() or None
+    # provider id; PlumbCenter's Windows fallback file secrets/<id>.bin; then the
+    # names PlumbCenter used before 1.2.0. The lambdas look the two OS calls up at
+    # call time, so they stay patchable on this module.
+    return shared_secrets.read_secret(
+        provider_id,
+        directory,
+        keyring_get=lambda account: _keyring_get(account),
+        dpapi_unprotect=lambda blob: _dpapi_unprotect(blob),
+    )
 
 
 def _endpoint(provider_id, base_url):
@@ -186,7 +131,7 @@ def _prepare(home):
     """Return (provider_id, key, url, model) ready to send, or an error result
     whose error says what to fix. key is "" for a keyless local Ollama."""
     directory = _config_dir(home)
-    path = os.path.join(directory, "providers.json")
+    path = shared_paths.providers_path(directory)
     try:
         with open(path, "r", encoding="utf-8-sig") as f:
             config = json.load(f)
@@ -294,5 +239,5 @@ def diagnose_with_ai(diagnosis, home=None, request=None):
         return _result(provider_id, error="invalid provider response")
 
     if key:
-        text = text.replace(key, "[REDACTED]")
+        text = redact_secret(text, key)
     return _result(provider_id, text=text.strip())

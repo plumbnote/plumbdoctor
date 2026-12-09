@@ -27,7 +27,12 @@ classifiers = [
     "Topic :: Software Development :: Debuggers",
     "Topic :: Software Development :: Quality Assurance",
 ]
-dependencies = []
+dependencies = [
+    # Shared PLUMBNOTE_HOME / providers.json / settings.json / key-storage contract.
+    # NOTE: github.com/plumbnote/plumbnote-common does not exist yet (founder decision);
+    # until it does, install a local checkout first: pip install -e ../plumbnote-common
+    "plumbnote-common @ git+https://github.com/plumbnote/plumbnote-common",
+]
 
 [project.urls]
 Homepage = "https://github.com/plumbnote/plumbdoctor"
