@@ -3,9 +3,10 @@
 ## 1.2.0 (unreleased: not tagged or published; the latest release is v1.1.0)
 
 Upgrade notes (breaking)
-- Exit codes now follow the table shared by all Plumb apps (README, "CLI reference"). An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `2` (was `1`), and `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified.
+- Exit codes now follow the table shared by all Plumb apps (README, "Exit codes"): 0 success, 1 a problem found, 2 usage or input error, 3 runtime error, 130 interrupted. An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `3` (was `1`), `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified, and an unexpected internal error exits `3` with one `error:` line (was a traceback and exit `1`). A failed report write that is not caused by the path (a full disk) exits `3` (was `2`). Ctrl+C exits `130`.
 
 Added
+- `--debug`, or `PLUMB_DEBUG=1`, prints the traceback behind an error.
 - Import n8n executions, Airflow task-instance lists (task states only) and OpenAI-style tool-call transcripts. The format is detected from the file. See `docs/IMPORT-FORMATS.md`. Make and Zapier are documented as unsupported.
 - Steps can carry `status`, `error`, `started_at` and `duration_ms`. A recorded error is part of the diagnosis.
 - Every finding is labelled CONFIRMED (read from the trace) or INFERRED (reasoning) in the CLI, the app and reports.

@@ -10,26 +10,42 @@ GUI_MISSING = (
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point of plumbdoctor-gui. Without PySide6 it explains what to install."""
+    """Entry point of plumbdoctor-gui. Exit codes follow the CLI's: 3 when
+    PySide6 is missing or the app cannot start, 130 on Ctrl+C."""
+    import os
+    import sys
+    import traceback
+
+    args = sys.argv if argv is None else argv
+    debug = "--debug" in args or os.environ.get("PLUMB_DEBUG") == "1"
     try:
-        from plumbdoctor.gui.app import main as _main
-    except ImportError as exc:
-        if not (exc.name or "").startswith("PySide6"):
-            raise
-        _report_missing_gui()
-        return 2
-    return _main(argv)
+        try:
+            from plumbdoctor.gui.app import main as _main
+        except ImportError as exc:
+            if not (exc.name or "").startswith("PySide6"):
+                raise
+            _report(GUI_MISSING)  # a missing dependency: exit 3
+            return 3
+        return _main(argv)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        if debug and sys.stderr is not None:
+            traceback.print_exc()
+        _report(f"PlumbDoctor could not start: {type(exc).__name__}: {exc}\n"
+                "Run with --debug or PLUMB_DEBUG=1 for the traceback.")
+        return 3
 
 
-def _report_missing_gui() -> None:
+def _report(message: str) -> None:
     import sys
 
     if sys.stderr is not None:
-        print(GUI_MISSING, file=sys.stderr)
+        print(message, file=sys.stderr)
     elif sys.platform == "win32":  # pythonw: no console, so show a message box
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, GUI_MISSING, "PlumbDoctor", 0x10)
+        ctypes.windll.user32.MessageBoxW(None, message, "PlumbDoctor", 0x10)
 
 
 __all__ = ["main"]
