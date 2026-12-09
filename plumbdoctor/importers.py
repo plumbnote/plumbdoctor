@@ -210,6 +210,12 @@ def _from_airflow(data):
 def _tool_error(content, message=None):
     """Error text when a tool result is a JSON object with a truthy "error",
     is marked is_error, or is plain text that starts with Error/Exception."""
+    if isinstance(content, list):
+        # Content blocks ([{"type": "text", "text": ...}]): their text, not a Python repr.
+        content = "\n".join(
+            str(block.get("text")) for block in content
+            if isinstance(block, dict) and block.get("text") is not None
+        )
     if isinstance(message, dict) and message.get("is_error") is True:
         return _error_text(content or "tool result marked is_error")
     if isinstance(content, str) and _TEXT_ERROR.match(content):

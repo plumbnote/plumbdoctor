@@ -194,7 +194,7 @@ def _check_depth(value, depth=0):
 
 
 class EmptyTraceError(ValueError):
-    """A run with no steps: nothing to diagnose. The CLI exits 3 for it."""
+    """A run with no steps: nothing to diagnose. The CLI exits 2 for it (an input error)."""
 
 
 def _is_run(value):

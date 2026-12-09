@@ -101,7 +101,7 @@ def test_unchecked_regressions_do_not_verify_a_repair_and_say_so():
     result = verify(failed, [("contact_email", "email")], [unchecked])
     assert not result["passed"] and result["regressions"][0]["checked"] is False
     assert "Repair not verified (simulated); 1 regression run(s) not checked" in format_verify(result)
-    assert "1 regression run(s) not checked" in _verify_lines(result)[0][1]
+    assert _verify_lines(result)[0][1] == "Result: Not verified (simulation; 1 regression run(s) not checked)"
     # and the CLI exits 1, never 0, for it
     import tempfile
 
@@ -169,6 +169,15 @@ def test_chat_plain_text_tool_errors(result):
     data = {"messages": [{"role": "assistant", "tool_calls": [
         {"id": "1", "function": {"name": "f", "arguments": "{}"}}]}, result]}
     assert convert(data)["steps"][0]["status"] == "failed"
+
+
+def test_chat_is_error_content_blocks_keep_their_text():
+    data = {"messages": [{"role": "assistant", "tool_calls": [
+        {"id": "1", "function": {"name": "f", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "1", "is_error": True,
+         "content": [{"type": "text", "text": "quota exceeded"}]}]}
+    step = convert(data)["steps"][0]
+    assert step["status"] == "failed" and step["error"] == "quota exceeded"
 
 
 def test_chat_ordinary_text_result_is_not_an_error():

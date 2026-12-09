@@ -37,6 +37,8 @@ Security
 
 Fixed
 - `verify` no longer prints a bare "Repair verified" or "Result: Pass" when some regression runs were not checked; the heading and the report now say how many, and the repair counts as not verified (exit 1).
+- The app badge and the report said "Fail" for a repair that was only not verified (nothing failed, but some regression runs could not be checked). They now say "Not verified", like the CLI.
+- A tool result marked `is_error` whose content is a list of text blocks showed the blocks as a Python list; the error now shows their text.
 - A bad file picked in an Open dialog showed nothing; it now shows a warning and keeps the current trace.
 - A baseline step is only used as evidence when it has the same name as the failed step.
 - An n8n execution that failed as a whole (timeout, crash) is reported as failed even when no node recorded an error. Fields behind a fallback (`$json.a || $json.b`) are no longer treated as required.

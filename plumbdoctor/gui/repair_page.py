@@ -27,6 +27,7 @@ from plumbdoctor.repair import (
     regression_verdict,
     verify,
     verify_notes,
+    verify_verdict,
 )
 from plumbdoctor.report import write_report
 from plumbdoctor.trace import redact, redact_trace
@@ -217,8 +218,9 @@ class RepairPage(QWidget):
         self._preview.centerCursor()
 
     def _show_result(self, result: dict) -> None:
-        passed = bool(result.get("passed"))
-        self._set_badge("Pass" if passed else "Fail", "pass" if passed else "fail")
+        verdict = verify_verdict(result)
+        word = {"verified": "Pass", "not verified": "Not verified"}.get(verdict, "Fail")
+        self._set_badge(word, "pass" if verdict == "verified" else "fail")
         notes = verify_notes(redact(result))
         after = result["diagnosis"]
         if not after.get("ok"):

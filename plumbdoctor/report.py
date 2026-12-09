@@ -3,7 +3,7 @@
 import html
 import json
 
-from .repair import regression_verdict, unchecked_count, verify_notes
+from .repair import regression_verdict, unchecked_count, verify_notes, verify_verdict
 from .trace import redact
 
 _KEYS = ("trace_path", "baseline_path", "diagnosis", "mapping", "verify", "ai")
@@ -76,7 +76,8 @@ def _verify_lines(result):
         return [("p", "Not run.")]
     unchecked = unchecked_count(result)
     note = f"; {unchecked} regression run(s) not checked" if unchecked else ""
-    lines = [("p", f"Result: {'Pass' if result.get('passed') else 'Fail'} (simulation{note})")]
+    word = {"verified": "Pass", "not verified": "Not verified"}.get(verify_verdict(result), "Fail")
+    lines = [("p", f"Result: {word} (simulation{note})")]
     after = result.get("diagnosis") or {}
     if after and not after.get("ok"):
         lines.append(("li", f"Failed trace still misses {after.get('missing_field')} "

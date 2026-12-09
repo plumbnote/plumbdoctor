@@ -141,16 +141,22 @@ def regression_verdict(reg):
     return "passed" if reg.get("ok") else "failed"
 
 
+def verify_verdict(result):
+    """verified, not verified (nothing failed, but some runs could not be
+    checked) or rejected. The CLI, the report and the app all say this."""
+    if result.get("passed"):
+        return "verified"
+    regressions = result.get("regressions") or []
+    if (unchecked_count(result) and (result.get("diagnosis") or {}).get("ok")
+            and all(r.get("ok") or r.get("checked") is False for r in regressions)):
+        return "not verified"
+    return "rejected"
+
+
 def format_verify(result):
     """Format a VerifyResult as a string with a trailing newline."""
     unchecked = unchecked_count(result)
-    if result["passed"]:
-        word = "Repair verified"
-    elif unchecked and result["diagnosis"]["ok"] and all(r["ok"] or r["checked"] is False for r in result["regressions"]):
-        word = "Repair not verified"  # nothing failed, but some runs could not be checked
-    else:
-        word = "Repair rejected"
-    heading = word + " (simulated)"
+    heading = f"Repair {verify_verdict(result)} (simulated)"
     if unchecked:
         heading += f"; {unchecked} regression run(s) not checked"
     lines = [heading]

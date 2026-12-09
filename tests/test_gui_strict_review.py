@@ -85,6 +85,16 @@ def test_export_after_simulate_has_the_verification(window, tmp_path):
     assert json.loads(out.read_text(encoding="utf-8"))["verify"]["passed"] is True
 
 
+# The badge says what the CLI says: nothing failed, but a run could not be checked.
+def test_badge_says_not_verified_for_unchecked_regression_runs(window):
+    window.load_file(str(DEMO_FIXTURE))
+    window.repair_page._regressions = [
+        {"contract": "inferred", "steps": [{"name": "s", "inputs": {"contact_email": "a@b"}}]}]
+    result = window.repair_page.replay()
+    assert result["passed"] is False and result["regressions"][0]["checked"] is False
+    assert window.repair_page.findChild(QLabel, "repair-badge").text() == "Not verified"
+
+
 # PD-22: a visible control and a palette entry for regression runs.
 def test_regression_runs_have_a_visible_chooser(window):
     assert window.repair_page.findChild(QPushButton, "choose-regressions") is not None
