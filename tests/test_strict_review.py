@@ -47,7 +47,7 @@ def test_empty_regression_run_is_refused_too(tmp_path, capsys):
 def test_subcommand_help_exits_0(capsys, args):
     assert main(args) == 0
     out = capsys.readouterr().out
-    assert out.startswith("usage:") and "exit codes" in out and "2    could not do it" in out
+    assert out.startswith("usage:") and "exit codes" in out and "2    usage or input error" in out
 
 
 # PD-18, PD-19, PD-38: errors name the real problem.
