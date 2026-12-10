@@ -32,6 +32,10 @@ commands:
                                                  simulate a mapping on recorded runs (exit 1 if rejected or not verified)
   report TRACE --out PATH [--baseline PATH] [--map SOURCE=TARGET ...] [--regression PATH ...]
                                                  write a .json, .md or .html report
+  mcp                                            run the MCP server (stdio) for Claude, Cursor, VS Code, ...
+  mcp setup [--client CLIENT] [--print]          connect an AI client: claude-desktop, cursor, gemini,
+                                                 claude-code, codex, opencode, vscode (no --client: list them)
+  skill install | skill path                     install the Claude skill to ~/.claude/skills, or show its file
 
 TRACE is a PlumbDoctor step file (.json/.jsonl), an n8n execution, an Airflow
 task-instance list, or an OpenAI-style tool-call transcript. In a file with
@@ -60,6 +64,7 @@ examples:
   plumbdoctor verify run.json --map contact_email=email --regression older-runs.json
                                                  check a fix on the failed run and older runs
   plumbdoctor report run.json --map contact_email=email --out report.html
+  plumbdoctor mcp setup --client claude-desktop  use PlumbDoctor from Claude Desktop
 
 Nothing is sent anywhere and no workflow is re-run: verify applies the mapping
 to a copy of the recorded step inputs.
@@ -440,6 +445,16 @@ def cmd_examples(args):
     return 0
 
 
+def cmd_mcp(args):
+    from .mcp import command
+    return command(args)
+
+
+def cmd_skill(args):
+    from .mcp import skill
+    return skill(args)
+
+
 COMMANDS = {
     "demo": cmd_demo,
     "examples": cmd_examples,
@@ -448,4 +463,6 @@ COMMANDS = {
     "diagnose": cmd_diagnose,
     "verify": cmd_verify,
     "report": cmd_report,
+    "mcp": cmd_mcp,
+    "skill": cmd_skill,
 }

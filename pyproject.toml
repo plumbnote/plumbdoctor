@@ -52,7 +52,7 @@ version = { attr = "plumbdoctor.__version__" }
 include = ["plumbdoctor*"]
 
 [tool.setuptools.package-data]
-plumbdoctor = ["examples/*.json"]
+plumbdoctor = ["examples/*.json", "skill/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
