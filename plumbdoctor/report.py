@@ -3,7 +3,7 @@
 import html
 import json
 
-from .repair import regression_verdict, unchecked_count, verify_notes, verify_verdict
+from .repair import regression_verdict, unchecked_count, verdict_word, verify_notes
 from .trace import redact
 
 _KEYS = ("trace_path", "baseline_path", "diagnosis", "mapping", "verify", "ai")
@@ -76,8 +76,7 @@ def _verify_lines(result):
         return [("p", "Not run.")]
     unchecked = unchecked_count(result)
     note = f"; {unchecked} regression run(s) not checked" if unchecked else ""
-    word = {"verified": "Pass", "not verified": "Not verified"}.get(verify_verdict(result), "Fail")
-    lines = [("p", f"Result: {word} (simulation{note})")]
+    lines = [("p", f"Result: {verdict_word(result)} (simulation{note})")]
     after = result.get("diagnosis") or {}
     if after and not after.get("ok"):
         lines.append(("li", f"Failed trace still misses {after.get('missing_field')} "
@@ -123,8 +122,12 @@ def _markdown(report):
         out += ["", f"## {title}", ""]
         for kind, text in body:
             if kind == "quote":
-                # Quoted and escaped so model output cannot pose as report data or HTML.
-                out.append(f"> {text.replace('<', '&lt;')}".rstrip())
+                # Quoted and escaped so model output cannot pose as report data,
+                # HTML, a link or an image.
+                text = text.replace("<", "&lt;")
+                for char in "\\`[]":
+                    text = text.replace(char, "\\" + char)
+                out.append(f"> {text}".rstrip())
                 continue
             text = _inline(text).replace(" -\\> ", " -> ")  # keep mapping arrows readable
             out += [f"- {text}"] if kind == "li" else [text, ""]

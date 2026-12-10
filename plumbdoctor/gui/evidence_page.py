@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from plumbdoctor.diagnose import REASONS, diagnose, format_findings
-from plumbdoctor.gui.trace_page import TRACE_FILTER, plain_label
+from plumbdoctor.gui.trace_page import TRACE_FILTER, plain_label, run_label
 from plumbdoctor.trace import load_document, redact, redact_trace
 
 
@@ -84,8 +84,9 @@ class EvidencePage(QWidget):
 
         layout.addLayout(toolbar)
 
-        layout.addWidget(self._section_label(
-            "Findings: CONFIRMED is read from the trace, INFERRED is reasoning to check"
+        layout.addWidget(plain_label(
+            "Findings: CONFIRMED is read from the trace, INFERRED is reasoning to check",
+            "section-title",
         ))
         self._findings_box = QVBoxLayout()
         self._findings_box.setSpacing(4)
@@ -95,7 +96,7 @@ class EvidencePage(QWidget):
         diff_row.setSpacing(12)
 
         failed_col = QVBoxLayout()
-        failed_col.addWidget(self._section_label("Failed step inputs"))
+        failed_col.addWidget(plain_label("Failed step inputs", "section-title"))
         self._failed_pane = QPlainTextEdit()
         self._failed_pane.setObjectName("failed-inputs-pane")
         self._failed_pane.setReadOnly(True)
@@ -103,7 +104,7 @@ class EvidencePage(QWidget):
         diff_row.addLayout(failed_col, 1)
 
         baseline_col = QVBoxLayout()
-        baseline_col.addWidget(self._section_label("Baseline step inputs"))
+        baseline_col.addWidget(plain_label("Baseline step inputs", "section-title"))
         self._baseline_pane = QPlainTextEdit()
         self._baseline_pane.setObjectName("baseline-inputs-pane")
         self._baseline_pane.setReadOnly(True)
@@ -112,8 +113,9 @@ class EvidencePage(QWidget):
 
         layout.addLayout(diff_row, 1)
 
-        layout.addWidget(self._section_label(
-            "Candidate mappings (inferred, ranked): select one, then simulate it on Repair"
+        layout.addWidget(plain_label(
+            "Candidate mappings (inferred, ranked): select one, then simulate it on Repair",
+            "section-title",
         ))
         self._candidate_table = QTableWidget(0, 5)
         self._candidate_table.setObjectName("candidate-table")
@@ -143,12 +145,6 @@ class EvidencePage(QWidget):
         )
         layout.addWidget(self._ai_output)
 
-    @staticmethod
-    def _section_label(text: str) -> QLabel:
-        label = QLabel(text)
-        label.setObjectName("section-title")
-        return label
-
     def current_diagnosis(self) -> dict | None:
         """Return the active (baseline-aware when a baseline is loaded) diagnosis."""
         return self._diagnosis
@@ -168,14 +164,18 @@ class EvidencePage(QWidget):
             self._diagnosis = diagnose(raw_envelope, self._baseline_raw)
         else:
             self._diagnosis = diagnosis
-        self._ai_result = None
-        if self.is_waiting_for_ai():
-            self._ai_request_number += 1  # an answer about the previous trace is dropped
-            self._ask_ai_btn.setEnabled(True)
-            self._stop_ai_btn.setVisible(False)
-        self._ai_output.setText("")
+        self._reset_ai()
         self._refresh_panes()
         self._refresh_candidates()
+
+    def _reset_ai(self, message: str = "") -> None:
+        """Forget the AI answer, and drop one still on its way: it was about
+        the diagnosis before this change."""
+        self._ai_request_number += 1
+        self._ai_result = None
+        self._ask_ai_btn.setEnabled(True)
+        self._stop_ai_btn.setVisible(False)
+        self._ai_output.setText(message)
 
     def _open_baseline_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -187,8 +187,7 @@ class EvidencePage(QWidget):
             runs = load_document(path)
             run = 0
             if len(runs) > 1:
-                labels = [f"Run {i + 1}" + (f": {r['steps'][0].get('name', '')}" if r["steps"] else "")
-                          for i, r in enumerate(runs)]
+                labels = [run_label(r, i) for i, r in enumerate(runs)]
                 label, ok = QInputDialog.getItem(
                     self, "Choose the baseline run",
                     "This file holds several runs. Which one worked?", labels, 0, False,
@@ -218,6 +217,7 @@ class EvidencePage(QWidget):
         if self._raw_envelope is not None:
             self._diagnosis = diagnose(self._raw_envelope, self._baseline_raw)
 
+        self._reset_ai()
         self._refresh_panes()
         self._refresh_candidates()
         self.baseline_changed.emit(
@@ -243,15 +243,14 @@ class EvidencePage(QWidget):
         self._failed_pane.setPlainText(
             self._format_step_inputs(self._redacted_envelope, step_index)
         )
-        # The baseline step is matched the way diagnose matches it: same name first.
+        # The baseline step is matched the way diagnose matches it: by name,
+        # preferring the same position. A different step there says nothing.
         baseline_index = step_index
-        if self._baseline_redacted is not None and self._diagnosis is not None:
-            names = [s.get("name") for s in self._baseline_redacted.get("steps", [])]
-            if self._diagnosis.get("step_name") in names and (
-                step_index is None or step_index >= len(names)
-                or names[step_index] != self._diagnosis.get("step_name")
-            ):
-                baseline_index = names.index(self._diagnosis.get("step_name"))
+        if self._baseline_redacted is not None and step_index is not None:
+            names = [s.get("name") for s in self._baseline_redacted["steps"]]
+            name = self._diagnosis.get("step_name")
+            if step_index >= len(names) or names[step_index] != name:
+                baseline_index = names.index(name) if name in names else len(names)
         self._baseline_pane.setPlainText(
             self._format_step_inputs(self._baseline_redacted, baseline_index)
         )
@@ -398,11 +397,8 @@ class EvidencePage(QWidget):
 
     def stop_waiting_for_ai(self) -> None:
         """Drop the pending answer. The request may already have reached the provider."""
-        self._ai_request_number += 1
-        self._ask_ai_btn.setEnabled(True)
-        self._stop_ai_btn.setVisible(False)
-        self._ai_output.setText("Stopped waiting for the AI answer. A request already "
-                                "sent may still reach the provider.")
+        self._reset_ai("Stopped waiting for the AI answer. A request already "
+                       "sent may still reach the provider.")
 
     def _on_ai_finished(self, number: int, result: dict) -> None:
         if number != self._ai_request_number:

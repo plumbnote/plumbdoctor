@@ -29,14 +29,8 @@ class PlumbnoteSyncWatcher(QObject):
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
-        if providers_path is None:
-            settings_default = default_settings_path()
-            self.providers_path = settings_default.parent / "providers.json"
-        else:
-            self.providers_path = Path(providers_path)
-        self.settings_path = (
-            Path(settings_path) if settings_path is not None else default_settings_path()
-        )
+        self.providers_path = Path(providers_path or default_settings_path().parent / "providers.json")
+        self.settings_path = Path(settings_path or default_settings_path())
         self._last_status: str | None = None
         self._last_theme: str | None = None
 
@@ -73,24 +67,13 @@ class PlumbnoteSyncWatcher(QObject):
     def refresh_now(self) -> None:
         """Reload both files. Emits only when the visible status or theme changes."""
         self._register_paths()
-        try:
-            summary = sync_providers(home=str(self.providers_path.parent))
-        except Exception:
-            summary = {
-                "configured": False,
-                "provider": None,
-                "enabled": [],
-                "error": "not configured",
-            }
+        summary = sync_providers(home=str(self.providers_path.parent))  # never raises
         status = format_provider_status(summary)
         if status != self._last_status:
             self._last_status = status
             self.providersUpdated.emit(summary)
 
-        try:
-            theme = load_theme_preference(self.settings_path)
-        except Exception:
-            theme = "dark"
+        theme = load_theme_preference(self.settings_path)  # never raises
         if theme is not None and theme != self._last_theme:
             self._last_theme = theme
             self.themeUpdated.emit(theme)
