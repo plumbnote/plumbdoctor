@@ -17,7 +17,7 @@ ASSET_URL="${PLUMBDOCTOR_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.
 SOURCE="${PLUMBDOCTOR_SOURCE:-}"
 DRY_RUN="${PLUMBDOCTOR_INSTALL_DRY_RUN:-0}"
 METHOD="${PLUMBDOCTOR_METHOD:-auto}"
-DONE="Done. Run: plumbdoctor-gui   (or plumbdoctor --help)"
+DONE="Done. First run: plumbdoctor demo   (desktop app: plumbdoctor-gui)"
 case "$METHOD" in
     auto|pipx|uv|venv) ;;
     *) echo 'plumbdoctor install: PLUMBDOCTOR_METHOD must be auto, pipx, uv or venv' >&2; exit 1 ;;
@@ -100,13 +100,13 @@ exec "$VENV/bin/python" -m plumbdoctor "\$@"
 EOF
     cat > "$BIN_DIR/plumbdoctor-gui" <<EOF
 #!/bin/sh
-exec "$VENV/bin/python" -m plumbdoctor.gui.app "\$@"
+exec "$VENV/bin/plumbdoctor-gui" "\$@"
 EOF
     chmod 755 "$BIN_DIR/plumbdoctor" "$BIN_DIR/plumbdoctor-gui"
 fi
 
 case ":${PATH:-}:" in
     *":$BIN_DIR:"*) ;;
-    *) say "Add $BIN_DIR to PATH, then run: plumbdoctor-gui" ;;
+    *) say "Add $BIN_DIR to PATH, then run: plumbdoctor demo" ;;
 esac
 say "$DONE"

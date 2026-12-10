@@ -5,6 +5,14 @@
 Upgrade notes (breaking)
 - Exit codes now follow the table shared by all Plumb apps (README, "Exit codes"): 0 success, 1 a problem found, 2 usage or input error, 3 runtime error, 130 interrupted. An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `3` (was `1`), `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified, and an unexpected internal error exits `3` with one `error:` line (was a traceback and exit `1`). A failed report write that is not caused by the path (a full disk) exits `3` (was `2`). Ctrl-C exits `130`. Error lines start with `plumbdoctor: error:` (was `error:`).
 
+Fixed (simplify pass)
+- `verify` no longer says "Repair verified" when the failed run has no missing input for the mapping to fill (an Airflow export, say): it says "not verified" and exits `1`.
+- A `duration_ms` of `Infinity` or `NaN` is an input error (exit `2`), not an internal error; the app shows a message instead of an unhandled exception.
+- `report --regression` without `--map` is a usage error instead of silently ignoring the regression runs. An `--out` name the OS refuses (`rep?.json` on Windows) exits `2`, not `3`.
+- App: **Simulate mapping** after **Check regression runs**, or choosing new regression runs, no longer leaves the old regression rows next to a new result (or in the exported report). Loading a baseline drops an AI answer written for the old diagnosis. The baseline pane says "(no matching step in baseline)" instead of showing an unrelated step at the same position.
+- Markdown reports escape links and images in AI text. The Windows build and `install.sh` start the app through the launcher that shows a readable start-up error.
+- The installers and `plumbdoctor demo` end with the next command to try.
+
 Added
 - `plumbdoctor examples` lists the bundled sample traces (n8n, Airflow, tool-call transcript) and prints a `diagnose` command for each failed run.
 - `--help` ends with worked examples.

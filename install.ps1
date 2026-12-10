@@ -59,7 +59,7 @@ if ($Source) {
     $Spec = "plumbdoctor[gui] @ $AssetUrl"
     Write-Host "Source: $AssetUrl"
 }
-$DoneMessage = 'Done. Run: plumbdoctor-gui   (or plumbdoctor --help)'
+$DoneMessage = 'Done. First run: plumbdoctor demo   (desktop app: plumbdoctor-gui)'
 
 $pipx = Get-Command pipx -ErrorAction SilentlyContinue
 $uv = Get-Command uv -ErrorAction SilentlyContinue
