@@ -12,6 +12,8 @@ Fixed (simplify pass)
 - App: **Simulate mapping** after **Check regression runs**, or choosing new regression runs, no longer leaves the old regression rows next to a new result (or in the exported report). Loading a baseline drops an AI answer written for the old diagnosis. The baseline pane says "(no matching step in baseline)" instead of showing an unrelated step at the same position.
 - Markdown reports escape links and images in AI text. The Windows build and `install.sh` start the app through the launcher that shows a readable start-up error.
 - The installers and `plumbdoctor demo` end with the next command to try.
+- An empty run in a file with several runs no longer blocks `--run N` for the other runs; choosing the empty run still exits `2`.
+- `PLUMB_DEBUG` is on for any value except empty or `0` (it was only `1`), as in the other Plumb apps.
 
 Added
 - `plumbdoctor examples` lists the bundled sample traces (n8n, Airflow, tool-call transcript) and prints a `diagnose` command for each failed run.

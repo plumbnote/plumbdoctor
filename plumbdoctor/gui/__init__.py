@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     import traceback
 
     args = sys.argv if argv is None else argv
-    debug = "--debug" in args or os.environ.get("PLUMB_DEBUG") == "1"
+    debug = "--debug" in args or os.environ.get("PLUMB_DEBUG", "") not in ("", "0")
     try:
         try:
             from plumbdoctor.gui.app import main as _main

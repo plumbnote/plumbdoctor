@@ -13,7 +13,9 @@ from .diagnose import diagnose, format_diagnosis, format_timeline
 from .importers import FORMAT_LABELS
 from .repair import format_verify, verify
 from .report import write_report
-from .trace import EmptyTraceError, dump_trace, load_document, redact, redact_trace
+from .trace import (
+    EmptyTraceError, check_steps, dump_trace, load_document, redact, redact_trace,
+)
 
 USAGE = """usage: plumbdoctor COMMAND TRACE [options]
 
@@ -112,13 +114,14 @@ def _load(path, run=None, flag="--run"):
     """One run of a trace file. run is the 1-based --run value, or None."""
     if os.path.isdir(path):
         raise _Usage(f"{path} is a folder, not a trace file")
-    runs = load_document(path)
+    runs = load_document(path, require_steps=False)  # an empty run 2 must not block run 3
     try:
         index = int(run or 1)
     except ValueError:
         raise _Usage(f"{flag} requires a number") from None
     if not 1 <= index <= len(runs):
         raise _Usage(f"{flag} must be between 1 and {len(runs)} for this file")
+    check_steps(runs[index - 1], index, len(runs))
     return runs[index - 1]
 
 
@@ -199,7 +202,7 @@ def main(argv=None):
     """Run one command and return its exit code (see USAGE). Never raises."""
     if argv is None:
         argv = sys.argv[1:]
-    debug = "--debug" in argv or os.environ.get("PLUMB_DEBUG") == "1"
+    debug = "--debug" in argv or os.environ.get("PLUMB_DEBUG", "") not in ("", "0")
     argv = [arg for arg in argv if arg != "--debug"]
     try:
         code = _run(argv, debug)

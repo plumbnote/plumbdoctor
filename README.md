@@ -265,8 +265,8 @@ plumbdoctor --help | --version
   checked, or the failed run has no missing input for a mapping to fill.
 - `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
   `--regression` needs `--map`.
-- `--run N` picks a run in a file that holds several (default: the first).
-- `--help` works after any command and ends with worked examples. `--debug` (or `PLUMB_DEBUG=1`) prints the traceback behind
+- `--run N` picks a run in a file that holds several (default: the first). An empty run is an error only when it is the one you pick.
+- `--help` works after any command and ends with worked examples. `--debug` (or `PLUMB_DEBUG=1`; any value but empty or `0`) prints the traceback behind
   an error.
 
 ### Exit codes
@@ -410,6 +410,12 @@ Bug reports, trace converters, docs fixes and code are all welcome. See
 
 ## More from Plumbnote
 
+- **[PlumbScout](https://github.com/plumbnote/plumbscout)**: watches a supplier's price list and tells you what changed.
+- **[PlumbStudio](https://github.com/plumbnote/plumbstudio)**: turns one product brief into reviewed, scheduled marketing copy, kept on your machine.
+- **[PlumbGate](https://github.com/plumbnote/plumbgate)**: allows, denies or holds an AI agent's tool call for human approval, with a tamper-evident log.
+- **[PlumbCode](https://github.com/plumbnote/plumbcode)**: when one AI coding CLI hits its limit, hands the task to the next in the same working tree.
+- **[PlumbCenter](https://github.com/plumbnote/plumbcenter)**: one window and one CLI to install, run and update every Plumbnote app.
+- **[PlumbBridge](https://github.com/plumbnote/plumbbridge)**: turns an OpenAPI description into tools an AI agent can call, as a local MCP server.
 - **[PlumbCheck](https://github.com/plumbnote/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
 - All projects: [github.com/plumbnote](https://github.com/plumbnote) · [plumbnote.com](https://plumbnote.com)
 
