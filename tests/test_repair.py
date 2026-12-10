@@ -158,9 +158,9 @@ class VerifyTests(unittest.TestCase):
         self.assertIn("Regression 2 failed", format_verify(result))
 
     def test_load_regressions_demo_fixture(self):
-        from plumbdoctor.repair import load_regressions
+        from plumbdoctor.trace import load_document
 
-        regressions = load_regressions(os.path.join(REPO_ROOT, "demo", "fixture.json"))
+        regressions = load_document(os.path.join(REPO_ROOT, "demo", "fixture.json"))
         self.assertIsInstance(regressions, list)
         self.assertEqual(len(regressions), 1)
         self.assertEqual(len(regressions[0]["steps"]), 2)

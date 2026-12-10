@@ -40,34 +40,17 @@ def sync_providers(home=None):
     with ``error`` set to ``"not configured"``.
     """
     try:
-        directory = _config_dir(home)
-        path = os.path.join(directory, "providers.json")
-
+        path = os.path.join(_config_dir(home), "providers.json")
         with open(path, "r", encoding="utf-8-sig") as f:
-            config = json.load(f)
-
-        provider, enabled = _select_transport_provider(config)
-        if provider is None:
-            return {
-                "configured": False,
-                "provider": None,
-                "enabled": [],
-                "error": NOT_CONFIGURED,
-            }
-
-        return {
-            "configured": True,
-            "provider": provider,
-            "enabled": enabled,
-            "error": None,
-        }
+            provider, enabled = _select_transport_provider(json.load(f))
     except Exception:
-        return {
-            "configured": False,
-            "provider": None,
-            "enabled": [],
-            "error": NOT_CONFIGURED,
-        }
+        provider, enabled = None, []
+    return {
+        "configured": provider is not None,
+        "provider": provider,
+        "enabled": enabled,
+        "error": None if provider is not None else NOT_CONFIGURED,
+    }
 
 
 def default_settings_path(home=None):
@@ -88,18 +71,10 @@ def load_theme_preference(path=None, home=None):
     if not target.is_file():
         return None
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except Exception:
+        theme = json.loads(target.read_text(encoding="utf-8"))["theme"].strip().lower()
+    except Exception:  # unreadable, not an object, no theme or not a string
         return "dark"
-    if not isinstance(data, dict):
-        return "dark"
-    raw = data.get("theme")
-    if not isinstance(raw, str):
-        return "dark"
-    normalized = raw.strip().lower()
-    if normalized in _THEME_NAMES:
-        return normalized
-    return "dark"
+    return theme if theme in _THEME_NAMES else "dark"
 
 
 def format_provider_status(summary):

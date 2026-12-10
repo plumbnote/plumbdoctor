@@ -11,7 +11,7 @@ from importlib.util import find_spec
 
 from .diagnose import diagnose, format_diagnosis, format_timeline
 from .importers import FORMAT_LABELS
-from .repair import format_verify, load_regressions, verify
+from .repair import format_verify, verify
 from .report import write_report
 from .trace import EmptyTraceError, dump_trace, load_document, redact, redact_trace
 
@@ -138,7 +138,11 @@ def _write(out, write):
         # The --out path itself is wrong: the user can fix it.
         reason = "the folder does not exist" if isinstance(e, FileNotFoundError) else e.strerror
         raise _Usage(f"cannot write {out}: {reason}") from None
-    except OSError as e:  # disk full, device error, ...
+    except OSError as e:
+        if e.errno in (errno.EINVAL, errno.ENAMETOOLONG) and e.filename is not None:
+            # A name the OS refuses ("rep?.json" on Windows): the user can fix it.
+            raise _Usage(f"cannot write {out}: {e.strerror}") from None
+        # disk full, device error, ...
         raise _RuntimeFailure(f"cannot write {out}: {e.strerror or e}") from None
 
 
@@ -168,7 +172,7 @@ def _warn_unknown_sources(envelope, mappings):
 
 
 def _regressions(paths):
-    return [run for path in paths for run in load_regressions(path)]
+    return [run for path in paths for run in load_document(path)]
 
 
 def _classify(e):
@@ -298,10 +302,13 @@ def cmd_diagnose(args):
     return 0 if diagnosis["ok"] else 1
 
 
-def _verify(path, opts):
+def _inputs(path, opts):
+    """(failed run, baseline run or None, regression runs): every file loaded once."""
+    return _load(path, _one(opts, "--run")), _baseline(opts), _regressions(opts["--regression"])
+
+
+def _verify(failed, baseline, regressions, opts):
     mappings = _mappings(opts["--map"])
-    failed = _load(path, _one(opts, "--run"))
-    regressions, baseline = _regressions(opts["--regression"]), _baseline(opts)
     _warn_unknown_sources(failed, mappings)  # after every file loaded: one error line, no warning
     return verify(failed, mappings, regressions, baseline)
 
@@ -319,7 +326,7 @@ def cmd_verify(args):
     path, opts = _options(args, _VERIFY_OPTIONS)
     if not opts["--map"]:
         raise _Usage("--map requires at least one SOURCE=TARGET pair")
-    result = _verify(path, opts)
+    result = _verify(*_inputs(path, opts), opts)
     sys.stdout.write(format_verify(redact(result)))
     return 0 if result["passed"] else 1
 
@@ -329,14 +336,17 @@ def cmd_report(args):
     out = _one(opts, "--out")
     if out is None:
         raise _Usage("report requires --out PATH")
-    baseline = _one(opts, "--baseline")
-    _output(out, path, baseline, *opts["--regression"])
+    if opts["--regression"] and not opts["--map"]:
+        raise _Usage("--regression needs --map SOURCE=TARGET: regression runs check a mapping")
+    baseline_path = _one(opts, "--baseline")
+    _output(out, path, baseline_path, *opts["--regression"])
+    failed, baseline, regressions = _inputs(path, opts)
     payload = {
         "trace_path": path,
-        "baseline_path": baseline or "",
-        "diagnosis": diagnose(_load(path, _one(opts, "--run")), _baseline(opts)),
+        "baseline_path": baseline_path or "",
+        "diagnosis": diagnose(failed, baseline),
         "mapping": [{"source": s, "target": t} for s, t in _mappings(opts["--map"])],
-        "verify": _verify(path, opts) if opts["--map"] else None,
+        "verify": _verify(failed, baseline, regressions, opts) if opts["--map"] else None,
         "ai": None,
     }
     _write(out, lambda: write_report(payload, out))
@@ -377,7 +387,7 @@ def cmd_demo(args):
     heading("3. Proposed repair (INFERRED, highest-ranked candidate)")
     print(f"Map {best['source']} -> {best['target']} ({best['reason']}, score {best['score']})")
 
-    regressions = load_regressions(regression_path)
+    regressions = load_document(regression_path)
     result = verify(failed, mappings, regressions, baseline)
     heading(f"4. Simulate the repair on the failed run and {len(regressions)} regression runs")
     sys.stdout.write(format_verify(redact(result)))
@@ -403,6 +413,8 @@ def cmd_demo(args):
     else:
         print("\nThe desktop app needs the gui extra: pip install "
               '"plumbdoctor[gui] @ git+https://github.com/plumbnote/plumbdoctor"')
+    print("Next: 'plumbdoctor examples' for n8n, Airflow and tool-call samples, "
+          "or 'plumbdoctor diagnose YOUR-RUN.json'.")
     return 0 if result["passed"] else 1
 
 

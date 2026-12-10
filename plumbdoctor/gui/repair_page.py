@@ -23,14 +23,19 @@ from plumbdoctor.gui.trace_page import TRACE_FILTER, plain_label
 from plumbdoctor.repair import (
     SIMULATION_NOTE,
     apply_mapping,
-    load_regressions,
     regression_verdict,
+    verdict_word,
     verify,
     verify_notes,
-    verify_verdict,
 )
 from plumbdoctor.report import write_report
-from plumbdoctor.trace import redact, redact_trace
+from plumbdoctor.trace import load_document, redact, redact_trace
+
+_EXPORTS = {  # format -> (default file name, file dialog filter)
+    "JSON": ("plumbdoctor-report.json", "JSON (*.json)"),
+    "Markdown": ("plumbdoctor-report.md", "Markdown (*.md *.markdown)"),
+    "HTML": ("plumbdoctor-report.html", "HTML (*.html *.htm)"),
+}
 
 
 class RepairPage(QWidget):
@@ -95,15 +100,16 @@ class RepairPage(QWidget):
         self._regressions_label = plain_label("Regression runs: none loaded", "regressions-label")
         layout.addWidget(self._regressions_label)
 
-        layout.addWidget(self._section_label(
-            "Failed run after the mapping (redacted copy, your workflow is untouched)"
+        layout.addWidget(plain_label(
+            "Failed run after the mapping (redacted copy, your workflow is untouched)",
+            "section-title",
         ))
         self._preview = QPlainTextEdit()
         self._preview.setObjectName("repair-preview")
         self._preview.setReadOnly(True)
         layout.addWidget(self._preview, 1)
 
-        layout.addWidget(self._section_label("Regression runs (simulated)"))
+        layout.addWidget(plain_label("Regression runs (simulated)", "section-title"))
         self._regression_table = QTableWidget(0, 5)
         self._regression_table.setObjectName("regression-rows")
         self._regression_table.setHorizontalHeaderLabels(
@@ -116,28 +122,13 @@ class RepairPage(QWidget):
 
         export_row = QHBoxLayout()
         export_row.addStretch()
-        self._export_json_btn = QPushButton("Export JSON")
-        self._export_json_btn.setObjectName("export-json")
-        self._export_json_btn.clicked.connect(self._export_json_dialog)
-        export_row.addWidget(self._export_json_btn)
-
-        self._export_md_btn = QPushButton("Export Markdown")
-        self._export_md_btn.setObjectName("export-markdown")
-        self._export_md_btn.clicked.connect(self._export_markdown_dialog)
-        export_row.addWidget(self._export_md_btn)
-
-        self._export_html_btn = QPushButton("Export HTML")
-        self._export_html_btn.setObjectName("export-html")
-        self._export_html_btn.clicked.connect(self._export_html_dialog)
-        export_row.addWidget(self._export_html_btn)
+        for fmt in _EXPORTS:
+            button = QPushButton(f"Export {fmt}")
+            button.setObjectName(f"export-{fmt.lower()}")
+            button.clicked.connect(lambda _=False, fmt=fmt: self.export_dialog(fmt))
+            export_row.addWidget(button)
 
         layout.addLayout(export_row)
-
-    @staticmethod
-    def _section_label(text: str) -> QLabel:
-        label = QLabel(text)
-        label.setObjectName("section-title")
-        return label
 
     def set_context(
         self,
@@ -198,7 +189,9 @@ class RepairPage(QWidget):
         text = json.dumps(redacted_preview, indent=2, ensure_ascii=False)
         self._preview.setPlainText(text)
         self._scroll_preview_to_repair(text, mappings)
-        # Stored so an export shows the result the badge shows.
+        # Stored so an export shows the result the badge shows. It checks no
+        # regression runs, so rows from an earlier replay would contradict it.
+        self._regression_table.setRowCount(0)
         self._verify_result = verify(self._raw_envelope, mappings, [], self._baseline)
         self._show_result(self._verify_result)
         return self._repaired_envelope
@@ -218,9 +211,8 @@ class RepairPage(QWidget):
         self._preview.centerCursor()
 
     def _show_result(self, result: dict) -> None:
-        verdict = verify_verdict(result)
-        word = {"verified": "Pass", "not verified": "Not verified"}.get(verdict, "Fail")
-        self._set_badge(word, "pass" if verdict == "verified" else "fail")
+        word = verdict_word(result)
+        self._set_badge(word, "pass" if word == "Pass" else "fail")
         notes = verify_notes(redact(result))
         after = result["diagnosis"]
         if not after.get("ok"):
@@ -232,12 +224,13 @@ class RepairPage(QWidget):
 
     def load_regressions_file(self, path: str) -> list:
         """Load regression fixtures from path."""
-        regressions = load_regressions(str(path))  # raise before any state changes
+        regressions = load_document(str(path))  # raise before any state changes
         self._regressions_path = str(path)
         self._regressions = regressions
         self._regressions_label.setText(
             f"Regression runs: {Path(path).name} ({len(regressions)} run(s))"
         )
+        self._clear_result()  # a result for the old runs says nothing about these
         return self._regressions
 
     def clear_regressions(self) -> None:
@@ -335,32 +328,9 @@ class RepairPage(QWidget):
                 self, "PlumbDoctor", f"Could not write the report.\n\n{exc}"
             )
 
-    def _export_json_dialog(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export JSON report",
-            "plumbdoctor-report.json",
-            "JSON (*.json)",
-        )
-        if path:
-            self._export_to(path)
-
-    def _export_markdown_dialog(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export Markdown report",
-            "plumbdoctor-report.md",
-            "Markdown (*.md *.markdown)",
-        )
-        if path:
-            self._export_to(path)
-
-    def _export_html_dialog(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export HTML report",
-            "plumbdoctor-report.html",
-            "HTML (*.html *.htm)",
-        )
+    def export_dialog(self, fmt: str) -> None:
+        """Ask where to save a JSON, Markdown or HTML report, then write it."""
+        name, file_filter = _EXPORTS[fmt]
+        path, _ = QFileDialog.getSaveFileName(self, f"Export {fmt} report", name, file_filter)
         if path:
             self._export_to(path)

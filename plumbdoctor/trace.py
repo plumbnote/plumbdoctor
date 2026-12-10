@@ -1,7 +1,7 @@
 """Load, dump, and redact traces."""
 
-import copy
 import json
+import math
 import os
 import re
 
@@ -159,6 +159,8 @@ def _normalize_step(step):
         if step.get(field) is not None:
             if not isinstance(step[field], kind) or isinstance(step[field], bool):
                 raise ValueError(f"step {field} has the wrong type")
+            if field == "duration_ms" and not math.isfinite(step[field]):
+                raise ValueError("step duration_ms must be a finite number")
             result[field] = step[field]
 
     return result
@@ -303,5 +305,5 @@ def dump_trace(envelope):
 
 
 def redact_trace(envelope):
-    """Deep-copy envelope and redact every sensitive value in the document."""
-    return redact(copy.deepcopy(envelope))
+    """A redacted copy of the envelope (redact never mutates its input)."""
+    return redact(envelope)

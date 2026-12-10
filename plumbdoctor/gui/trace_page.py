@@ -42,6 +42,12 @@ def plain_label(text: str = "", name: str = "") -> QLabel:
     return label
 
 
+def run_label(run: dict, index: int) -> str:
+    """"Run 2: <first step name>", shown where a file holds several runs."""
+    first = run["steps"][0].get("name") if run.get("steps") else ""
+    return f"Run {index + 1}: {first}" if first else f"Run {index + 1}"
+
+
 class _TimelineRow(QFrame):
     """Execution timeline row: click it, or Tab to it and press Enter or Space.
     Up and Down move between rows."""
@@ -129,7 +135,7 @@ class TracePage(QWidget):
         timeline_wrap = QWidget()
         timeline_box = QVBoxLayout(timeline_wrap)
         timeline_box.setContentsMargins(0, 0, 0, 0)
-        timeline_box.addWidget(self._section_label("Execution timeline"))
+        timeline_box.addWidget(plain_label("Execution timeline", "section-title"))
         self._timeline_scroll = QScrollArea()
         self._timeline_scroll.setWidgetResizable(True)
         self._timeline_host = QWidget()
@@ -144,7 +150,7 @@ class TracePage(QWidget):
         inspector_box = QVBoxLayout(inspector_wrap)
         inspector_box.setContentsMargins(0, 0, 0, 0)
         inspector_header = QHBoxLayout()
-        inspector_header.addWidget(self._section_label("Inspector"))
+        inspector_header.addWidget(plain_label("Inspector", "section-title"))
         inspector_header.addStretch()
         self._show_secrets = QCheckBox("Show secrets")
         self._show_secrets.setObjectName("show-secrets")
@@ -168,12 +174,6 @@ class TracePage(QWidget):
 
         self._status = plain_label(name="trace-status")
         layout.addWidget(self._status)
-
-    @staticmethod
-    def _section_label(text: str) -> QLabel:
-        label = QLabel(text)
-        label.setObjectName("section-title")
-        return label
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
@@ -231,17 +231,8 @@ class TracePage(QWidget):
         self._run_picker.setVisible(multi)
         if multi:
             for i, run in enumerate(self._runs):
-                label = self._run_label(run, i)
-                self._run_picker.addItem(label, i)
+                self._run_picker.addItem(run_label(run, i), i)
         self._run_picker.blockSignals(False)
-
-    @staticmethod
-    def _run_label(run: dict, index: int) -> str:
-        steps = run.get("steps", [])
-        if steps:
-            first = steps[0].get("name", "")
-            return f"Run {index + 1}: {first}" if first else f"Run {index + 1}"
-        return f"Run {index + 1}"
 
     def _on_run_changed(self, index: int) -> None:
         if index < 0:

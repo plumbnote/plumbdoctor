@@ -3,7 +3,6 @@
 import copy
 
 from .diagnose import diagnose, format_diagnosis
-from .trace import load_document
 
 
 def apply_mapping(envelope, mappings):
@@ -24,11 +23,6 @@ def apply_mapping(envelope, mappings):
     return result
 
 
-def load_regressions(path):
-    """Load regression runs: any file load_document accepts, one run or many."""
-    return load_document(path)
-
-
 def verify(failed_envelope, mappings, regressions, baseline=None):
     """Simulate a repair: apply mappings to copies of recorded runs and re-check
     their inputs. Nothing is re-run, so recorded errors are not re-evaluated.
@@ -40,13 +34,16 @@ def verify(failed_envelope, mappings, regressions, baseline=None):
 
     baseline, when given, is a successful run used the same way diagnose uses it.
 
-    Returns a VerifyResult dict with keys: passed, diagnosis, regressions.
+    Returns a VerifyResult dict with keys: passed, nothing_to_fix, diagnosis,
+    regressions.
     """
     def check(envelope):
         return diagnose(envelope, baseline, count_status=False)
 
     mapped_diagnosis = check(apply_mapping(failed_envelope, mappings))
-    passed = mapped_diagnosis["ok"]
+    # A run with no missing input gives a mapping nothing to repair: never "verified".
+    nothing_to_fix = check(failed_envelope)["ok"]
+    passed = mapped_diagnosis["ok"] and not nothing_to_fix
 
     regression_results = []
     for i, reg in enumerate(regressions):
@@ -84,6 +81,7 @@ def verify(failed_envelope, mappings, regressions, baseline=None):
 
     return {
         "passed": passed,
+        "nothing_to_fix": nothing_to_fix,
         "diagnosis": mapped_diagnosis,
         "regressions": regression_results,
     }
@@ -109,6 +107,11 @@ def verify_notes(result):
             f"This tool does not declare required inputs, so \"{diagnosis.get('missing_field')}\" "
             "was inferred from an expression. If it is optional, pass a successful "
             "run as the baseline: fields the good run also lacked are ignored."
+        )
+    if result.get("nothing_to_fix"):
+        notes.append(
+            "The failed run has no missing input for a mapping to fill, so the mapping "
+            "cannot be verified as its repair (exit 1)."
         )
     regressions = result.get("regressions") or []
     if not regressions:
@@ -143,14 +146,21 @@ def regression_verdict(reg):
 
 def verify_verdict(result):
     """verified, not verified (nothing failed, but some runs could not be
-    checked) or rejected. The CLI, the report and the app all say this."""
+    checked or the failed run had nothing to fix) or rejected. The CLI, the
+    report and the app all say this."""
     if result.get("passed"):
         return "verified"
     regressions = result.get("regressions") or []
-    if (unchecked_count(result) and (result.get("diagnosis") or {}).get("ok")
+    if ((unchecked_count(result) or result.get("nothing_to_fix"))
+            and (result.get("diagnosis") or {}).get("ok")
             and all(r.get("ok") or r.get("checked") is False for r in regressions)):
         return "not verified"
     return "rejected"
+
+
+def verdict_word(result):
+    """Pass, Not verified or Fail: the short verdict the report and the app show."""
+    return {"verified": "Pass", "not verified": "Not verified"}.get(verify_verdict(result), "Fail")
 
 
 def format_verify(result):

@@ -8,7 +8,7 @@ import pytest
 from plumbdoctor.cli import main
 from plumbdoctor.diagnose import diagnose, format_timeline
 from plumbdoctor.importers import convert, detect
-from plumbdoctor.repair import load_regressions, verify
+from plumbdoctor.repair import verify
 from plumbdoctor.trace import load_document, load_trace
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "plumbdoctor" / "examples"
@@ -61,7 +61,7 @@ def test_successful_n8n_run_with_an_unused_reference_is_not_broken():
 
 def test_repair_simulation_on_the_n8n_example():
     failed, baseline = load_trace(N8N_FAILED), load_trace(N8N_OK)
-    regressions = load_regressions(N8N_REGRESSIONS)
+    regressions = load_document(N8N_REGRESSIONS)
     assert len(regressions) == 2
     result = verify(failed, [("contact_email", "email")], regressions, baseline)
     assert result["passed"]
