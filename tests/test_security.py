@@ -104,7 +104,7 @@ def test_malformed_traces_exit_2_with_one_line_and_no_traceback(tmp_path, capsys
                     ["report", path, "--out", str(tmp_path / "r.html")]):
         assert main(command) == 2, command
         err = capsys.readouterr().err
-        assert err.startswith("error: ") and message in err and "Traceback" not in err
+        assert err.startswith("plumbdoctor: error: ") and message in err and "Traceback" not in err
         assert err.count("\n") == 1
 
 

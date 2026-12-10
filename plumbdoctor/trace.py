@@ -171,7 +171,11 @@ def _normalize_envelope(data):
 
     if isinstance(data, dict):
         if "steps" not in data:
-            raise ValueError("trace object must have a 'steps' list")
+            raise ValueError(
+                "not a supported trace: expected a PlumbDoctor 'steps' list, an n8n "
+                "execution, an Airflow task-instance list or an OpenAI-style tool-call "
+                "transcript"
+            )
         if not isinstance(data["steps"], list):
             raise ValueError("trace 'steps' must be a list")
         steps = [_normalize_step(s) for s in data["steps"]]

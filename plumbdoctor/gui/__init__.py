@@ -11,7 +11,7 @@ GUI_MISSING = (
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point of plumbdoctor-gui. Exit codes follow the CLI's: 3 when
-    PySide6 is missing or the app cannot start, 130 on Ctrl+C."""
+    PySide6 is missing or the app cannot start, 130 on Ctrl-C."""
     import os
     import sys
     import traceback
