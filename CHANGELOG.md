@@ -3,7 +3,7 @@
 ## 1.2.0 (unreleased: not tagged or published; the latest release is v1.1.0)
 
 Upgrade notes (breaking)
-- Exit codes now follow the table shared by all Plumb apps (README, "Exit codes"): 0 success, 1 a problem found, 2 usage or input error, 3 runtime error, 130 interrupted. An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `3` (was `1`), `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified, and an unexpected internal error exits `3` with one `error:` line (was a traceback and exit `1`). A failed report write that is not caused by the path (a full disk) exits `3` (was `2`). Ctrl+C exits `130`.
+- Exit codes now follow the table shared by all Plumb apps (README, "Exit codes"): 0 success, 1 a problem found, 2 usage or input error, 3 runtime error, 130 interrupted. An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `3` (was `1`), `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified, and an unexpected internal error exits `3` with one `error:` line (was a traceback and exit `1`). A failed report write that is not caused by the path (a full disk) exits `3` (was `2`). Ctrl-C exits `130`. Error lines start with `plumbdoctor: error:` (was `error:`).
 
 Added
 - `plumbdoctor examples` lists the bundled sample traces (n8n, Airflow, tool-call transcript) and prints a `diagnose` command for each failed run.

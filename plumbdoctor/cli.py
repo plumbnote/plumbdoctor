@@ -47,7 +47,7 @@ exit codes (shared by all Plumb apps):
        empty (no steps) or corrupt file (the message says which)
   3    runtime error you did not cause: a write failed (disk full, ...) or an
        unexpected internal error
-  130  interrupted (Ctrl+C)
+  130  interrupted (Ctrl-C)
 
 examples:
   plumbdoctor demo                               see the whole journey first, no files needed
@@ -206,7 +206,7 @@ def main(argv=None):
         return 130
     except OSError as e:
         if not _pipe_closed(e):
-            print(f"error: cannot write the output: {e}", file=sys.stderr)
+            print(f"plumbdoctor: error: cannot write the output: {e}", file=sys.stderr)
             return 3
         # Whoever read our output went away (| head). Point stdout at devnull
         # so the interpreter's final flush does not fail again.
@@ -223,7 +223,7 @@ def _pipe_closed(e):
 
 def _run(argv, debug):
     if not argv:
-        print("error: no command given", file=sys.stderr)
+        print("plumbdoctor: error: no command given", file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 2
 
@@ -240,7 +240,7 @@ def _run(argv, debug):
     if handler is None:
         close = difflib.get_close_matches(command, COMMANDS, n=1)
         hint = f"did you mean '{close[0]}'? " if close else ""
-        print(f"error: unknown command: {command} ({hint}see 'plumbdoctor --help')",
+        print(f"plumbdoctor: error: unknown command: {command} ({hint}see 'plumbdoctor --help')",
               file=sys.stderr)
         return 2
 
@@ -255,7 +255,7 @@ def _run(argv, debug):
         code, message = _classify(e)
         if debug:
             traceback.print_exc()
-        print(f"error: {message}", file=sys.stderr)
+        print(f"plumbdoctor: error: {message}", file=sys.stderr)
         return code
 
 

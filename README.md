@@ -274,7 +274,7 @@ The same table in every Plumb app:
 | Code | Meaning |
 |---|---|
 | 0 | Success; nothing wrong found |
-| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied or held |
+| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied |
 | 2 | Usage, configuration or input error (bad flags, bad config file, unreadable/invalid/empty input) |
 | 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
 | 130 | Interrupted (Ctrl-C) |
@@ -291,9 +291,9 @@ In PlumbDoctor:
 - `3`: writing a report failed for a reason other than the path (for example a full disk),
   the output pipe closed, an unexpected internal error, or `plumbdoctor-gui` without the `gui`
   extra (PySide6 missing) or unable to start.
-- `130`: interrupted with Ctrl+C.
+- `130`: interrupted with Ctrl-C.
 
-Errors are one `error:` line on stderr, never a traceback, unless you pass `--debug` or set
+Errors are one `plumbdoctor: error:` line on stderr, never a traceback, unless you pass `--debug` or set
 `PLUMB_DEBUG=1`. The line says what to do next where it can: a mistyped command suggests the
 closest one, and a missing or unrecognised trace points to `plumbdoctor examples` or lists the
 supported formats.

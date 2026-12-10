@@ -50,7 +50,7 @@ def test_help_has_runnable_examples(capsys):
 def test_unknown_command_suggests_the_closest_one(capsys):
     assert main(["diagnos", "x.json"]) == 2
     err = capsys.readouterr().err
-    assert err.startswith("error: unknown command: diagnos (did you mean 'diagnose'?")
+    assert err.startswith("plumbdoctor: error: unknown command: diagnos (did you mean 'diagnose'?")
     assert "plumbdoctor --help" in err
 
 
@@ -64,7 +64,7 @@ def test_missing_trace_and_missing_file_say_what_to_do(capsys):
     assert "plumbdoctor examples" in capsys.readouterr().err
     assert main(["diagnose", "nope.json"]) == 2
     err = capsys.readouterr().err
-    assert err.startswith("error: file not found: nope.json (check the path;")
+    assert err.startswith("plumbdoctor: error: file not found: nope.json (check the path;")
 
 
 def test_unsupported_object_names_the_supported_formats(tmp_path, capsys):
