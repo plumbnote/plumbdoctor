@@ -94,6 +94,10 @@ Simulation only: the mapping was applied to a copy of the recorded step inputs. 
 
 In the desktop app the same journey is one click: **Open example** on the Trace page.
 
+Then try the other importers: `plumbdoctor examples` lists the bundled sample traces (n8n,
+Airflow, an agent tool-call transcript) and prints a ready `plumbdoctor diagnose` command for
+each failed run.
+
 ## What it reads *(importers: 1.2.0)*
 
 | Source | What you give it | What you get |
@@ -241,6 +245,7 @@ Window size and splitter positions are remembered between sessions.
 
 ```sh
 plumbdoctor demo     [--out PATH]
+plumbdoctor examples
 plumbdoctor import   TRACE [--out PATH]
 plumbdoctor timeline TRACE
 plumbdoctor diagnose TRACE [--baseline PATH [--baseline-run N]] [--format text|json]
@@ -250,6 +255,7 @@ plumbdoctor --help | --version
 ```
 
 - `demo` runs the bundled n8n example end to end.
+- `examples` lists the bundled sample traces with their format and a command to try on each.
 - `import` converts a supported export to the step format and prints it redacted (`--out` writes it).
 - `timeline` lists the steps in execution order with status and duration.
 - `diagnose` prints the failure report, or JSON with `--format json`. Exit `1` when broken.
@@ -258,7 +264,7 @@ plumbdoctor --help | --version
   Exit `1` when rejected, or when some regression runs could not be checked (not verified).
 - `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
 - `--run N` picks a run in a file that holds several (default: the first).
-- `--help` works after any command. `--debug` (or `PLUMB_DEBUG=1`) prints the traceback behind
+- `--help` works after any command and ends with worked examples. `--debug` (or `PLUMB_DEBUG=1`) prints the traceback behind
   an error.
 
 ### Exit codes
@@ -288,7 +294,9 @@ In PlumbDoctor:
 - `130`: interrupted with Ctrl+C.
 
 Errors are one `error:` line on stderr, never a traceback, unless you pass `--debug` or set
-`PLUMB_DEBUG=1`.
+`PLUMB_DEBUG=1`. The line says what to do next where it can: a mistyped command suggests the
+closest one, and a missing or unrecognised trace points to `plumbdoctor examples` or lists the
+supported formats.
 
 The CLI uses only the Python standard library, so installing without the `[gui]` extra stays
 dependency-free for servers and CI.

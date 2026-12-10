@@ -6,6 +6,8 @@ Upgrade notes (breaking)
 - Exit codes now follow the table shared by all Plumb apps (README, "Exit codes"): 0 success, 1 a problem found, 2 usage or input error, 3 runtime error, 130 interrupted. An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `3` (was `1`), `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified, and an unexpected internal error exits `3` with one `error:` line (was a traceback and exit `1`). A failed report write that is not caused by the path (a full disk) exits `3` (was `2`). Ctrl+C exits `130`.
 
 Added
+- `plumbdoctor examples` lists the bundled sample traces (n8n, Airflow, tool-call transcript) and prints a `diagnose` command for each failed run.
+- `--help` ends with worked examples.
 - `--debug`, or `PLUMB_DEBUG=1`, prints the traceback behind an error.
 - Import n8n executions, Airflow task-instance lists (task states only) and OpenAI-style tool-call transcripts. The format is detected from the file. See `docs/IMPORT-FORMATS.md`. Make and Zapier are documented as unsupported.
 - Steps can carry `status`, `error`, `started_at` and `duration_ms`. A recorded error is part of the diagnosis.
@@ -19,6 +21,7 @@ Changed
 - Regression checks say what they cannot see: under an inferred contract (n8n) with no baseline, a regression run with no recorded error is "not checked"; with a baseline every step is compared with it. Regressions are numbered from 1.
 - Ask AI and the sidebar pick the same provider, and an unavailable AI hook says what to fix. A local Ollama needs no key. Ask AI no longer freezes the window, and it sends exactly what you confirmed.
 - Opening your own trace after **Open example** clears the example's baseline and regression runs. Regression runs have a visible chooser.
+- Error lines say what to do next: a mistyped command suggests the closest one, a missing TRACE or file points to `plumbdoctor examples`, an unknown argument points to `--help`, and a JSON object in no supported format lists the formats that are.
 - `--help` works on every subcommand; `--baseline-run N`; reports refuse extensions other than `.json`, `.md`, `.html`; clearer errors for a folder as TRACE or an `--out` folder that does not exist.
 - Keyboard: visible focus ring, timeline rows reachable and selectable with the keyboard; higher-contrast light accent.
 - `demo/run.py` runs the real engine. The Windows build bundles `keyring`.
