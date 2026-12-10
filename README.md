@@ -23,7 +23,7 @@ runs** before you touch production.
 > Windows zip on the Releases page is v1.1.0. The install commands below install `main`.
 > Items marked *(1.2.0)* below are in `main` only.
 
-[Try the demo](#try-it-in-one-command) · [Install](#install-one-line) · [What it reads](#what-it-reads) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
+[Try the demo](#try-it-in-one-command-120) · [Install](#install-one-line) · [What it reads](#what-it-reads-importers-120) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
 
 ![PlumbDoctor desktop app: the broken step highlighted in the execution timeline](docs/screenshots/trace.png)
 
@@ -386,7 +386,7 @@ receives the redacted diagnosis (which includes the recorded error text).
 
 **Which automation tools does it support?** n8n executions, Airflow task-instance lists (states
 only) and OpenAI-style tool-call transcripts are read directly. Anything else needs converting to
-the small step format above. See [What it reads](#what-it-reads).
+the small step format above. See [What it reads](#what-it-reads-importers-120).
 
 **Does "Repair verified" mean my workflow is fixed?** No. It means the mapping fills the missing
 input in the recorded runs you gave it. You still make the change in your tool and run it.
