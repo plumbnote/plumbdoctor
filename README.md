@@ -194,7 +194,7 @@ export shapes with synthetic data, not captured from live instances.
   [GitHub Action](docs/GITHUB_ACTION.md).
 - ⌨️ **Keyboard-first.** `Ctrl+K` command palette to jump between pages, toggle the theme or export;
   `?` opens guided tours of each screen (`plumbdoctor guide` in the terminal).
-- 🎨 **Dark and light themes**, synced live with PlumbCenter's `settings.json`.
+- 🎨 **Dark, light or system theme** on the shared Plumbnote design system (bundled Inter and JetBrains Mono, Lucide icons), synced live with PlumbCenter's `settings.json`.
 - 🤖 **Optional AI second opinion** through your own provider. Off by default, and it asks
   before every request, showing the destination and the exact payload.
 - 🖥️ **Native everywhere.** PySide6 / Qt 6 only: no web view, no local server, no Electron.
@@ -285,7 +285,8 @@ plumbdoctor-gui demo/fixture.json
 - **Repair.** Simulate the selected mapping on a copy of the failed run, check it against other
   recorded runs, and export JSON, Markdown, HTML or JUnit reports.
 - **Guide.** `?` (or F1) opens guided tours of the Trace, Evidence and Repair screens.
-- **Command palette.** `Ctrl+K` jumps between pages, toggles the theme, or exports a report.
+- **Theme.** Dark, Light or System (follows the OS) at the bottom of the sidebar.
+- **Command palette.** `Ctrl+K` jumps between pages, switches the theme, or exports a report.
 - **Update check.** At most once a day the app asks GitHub Releases whether a newer version
   exists and shows a link; nothing is downloaded. Turn it off with `PLUMBDOCTOR_NO_UPDATE_CHECK=1`
   or from the command palette ([Privacy](docs/PRIVACY.md)).

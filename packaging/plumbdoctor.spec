@@ -4,7 +4,7 @@ import os
 import sys
 from importlib.util import find_spec
 
-from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = os.path.dirname(SPECPATH)
 sys.path.insert(0, ROOT)
@@ -29,6 +29,10 @@ datas = [
 if find_spec("keyring") is None:
     raise SystemExit('keyring is not installed: pip install -e ".[gui,dev,ai]" before building.')
 hidden += collect_submodules("keyring.backends")
+
+# The shared design system: its Inter and JetBrains Mono fonts, Lucide icons and their licences.
+hidden += collect_submodules("plumbnote_common")
+datas += collect_data_files("plumbnote_common")
 datas += copy_metadata("keyring")
 
 # Essentials only: keep Addons modules out even if they are installed locally.

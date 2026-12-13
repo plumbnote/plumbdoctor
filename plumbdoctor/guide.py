@@ -8,7 +8,7 @@ control it points at (Qt object name, or None) and says what to do, with the CLI
 TOURS = {
     "start": ("Your first diagnosis", "From a failed run to a verified repair in four steps.", [
         (0, "open-example", "Open a failed run",
-         "Click Open example (or Open… for your own n8n, Airflow or tool-call export). PlumbDoctor "
+         "Click Open example (or Open trace… for your own n8n, Airflow or tool-call export). PlumbDoctor "
          "reads the file locally and masks values that look like secrets.",
          "plumbdoctor diagnose RUN.json"),
         (0, "broken-step", "Find the first broken handoff",
@@ -26,7 +26,7 @@ TOURS = {
     ]),
     "trace": ("Trace screen", "Open a run and read its timeline.", [
         (0, "open-trace", "Open a trace",
-         "Open… reads a PlumbDoctor step file, an n8n execution, an Airflow task-instance list or an "
+         "Open trace… reads a PlumbDoctor step file, an n8n execution, an Airflow task-instance list or an "
          "OpenAI-style tool-call transcript. You can also drop a file on the window.",
          "plumbdoctor import RUN.json"),
         (0, "run-picker", "Pick a run",

@@ -13,18 +13,29 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
-    QLabel,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
+from plumbnote_common.qt.widgets import EmptyState, Spinner
 
 from plumbdoctor.diagnose import REASONS, diagnose, format_findings
-from plumbdoctor.gui.trace_page import TRACE_FILTER, plain_label, run_label
+from plumbdoctor.gui.theme import set_icon
+from plumbdoctor.gui.trace_page import (
+    TRACE_FILTER,
+    error_banner,
+    page_header,
+    panel,
+    plain_label,
+    run_label,
+    section_title,
+)
 from plumbdoctor.trace import load_document, redact, redact_trace
 
 
@@ -34,6 +45,7 @@ class EvidencePage(QWidget):
     candidate_selected = Signal(str, str)
     baseline_changed = Signal(str, object, object)
     ai_result_changed = Signal(object)
+    open_trace_requested = Signal()
     _ai_finished = Signal(int, object)  # (request number, result), from the worker thread
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -51,18 +63,18 @@ class EvidencePage(QWidget):
         self._ai_finished.connect(self._on_ai_finished)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(24, 20, 24, 16)
         layout.setSpacing(12)
 
-        toolbar = QHBoxLayout()
+        header, toolbar = page_header(
+            "Evidence", "What the trace proves (confirmed) and what PlumbDoctor reasons (inferred)."
+        )
         self._choose_baseline_btn = QPushButton("Choose baseline…")
         self._choose_baseline_btn.setObjectName("choose-baseline")
+        self._choose_baseline_btn.setToolTip("A run of the same workflow that worked")
+        set_icon(self._choose_baseline_btn, "folder-open", "#8d919b")
         self._choose_baseline_btn.clicked.connect(self._open_baseline_dialog)
         toolbar.addWidget(self._choose_baseline_btn)
-
-        self._baseline_label = QLabel("No baseline selected")
-        self._baseline_label.setWordWrap(True)
-        toolbar.addWidget(self._baseline_label, 1)
 
         self._ask_ai_btn = QPushButton("Ask AI")
         self._ask_ai_btn.setObjectName("ask-ai")
@@ -81,47 +93,63 @@ class EvidencePage(QWidget):
         self._stop_ai_btn.clicked.connect(self.stop_waiting_for_ai)
         self._stop_ai_btn.setVisible(False)
         toolbar.addWidget(self._stop_ai_btn)
+        set_icon(self._ask_ai_btn, "cloud", "#8d919b")
+        self._spinner = Spinner()
+        self._spinner.setObjectName("ai-spinner")
+        toolbar.insertWidget(0, self._spinner)
+        layout.addLayout(header)
 
-        layout.addLayout(toolbar)
+        self._error = error_banner("evidence-error")
+        self._error.action_clicked.connect(self._open_baseline_dialog)
+        layout.addWidget(self._error)
 
-        layout.addWidget(plain_label(
-            "Findings: CONFIRMED is read from the trace, INFERRED is reasoning to check",
-            "section-title",
-        ))
-        self._findings_box = QVBoxLayout()
-        self._findings_box.setSpacing(4)
-        layout.addLayout(self._findings_box)
+        self._empty = EmptyState(
+            "search", "No trace open",
+            "Open a failed run on the Trace page to see what it proves.", "Go to Trace",
+        )
+        self._empty.setObjectName("evidence-empty")
+        self._empty.action_clicked.connect(self.open_trace_requested)
+
+        content = QWidget()
+        box = QVBoxLayout(content)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(12)
+
+        self._baseline_label = plain_label("No baseline selected. Choose a run that worked to compare.")
+        self._baseline_label.setProperty("role", "muted")
+        box.addWidget(self._baseline_label)
+
+        findings_hint = plain_label("Confirmed is read from the trace. Inferred is reasoning to check.")
+        findings_hint.setProperty("role", "muted")
+        findings_host = QWidget()
+        self._findings_box = QVBoxLayout(findings_host)
+        self._findings_box.setContentsMargins(0, 0, 0, 0)
+        self._findings_box.setSpacing(6)
+        box.addWidget(panel(section_title("Findings"), findings_hint, findings_host,
+                            stretch_last=False))
 
         diff_row = QHBoxLayout()
         diff_row.setSpacing(12)
-
-        failed_col = QVBoxLayout()
-        failed_col.addWidget(plain_label("Failed step inputs", "section-title"))
         self._failed_pane = QPlainTextEdit()
         self._failed_pane.setObjectName("failed-inputs-pane")
-        self._failed_pane.setReadOnly(True)
-        failed_col.addWidget(self._failed_pane)
-        diff_row.addLayout(failed_col, 1)
-
-        baseline_col = QVBoxLayout()
-        baseline_col.addWidget(plain_label("Baseline step inputs", "section-title"))
         self._baseline_pane = QPlainTextEdit()
         self._baseline_pane.setObjectName("baseline-inputs-pane")
-        self._baseline_pane.setReadOnly(True)
-        baseline_col.addWidget(self._baseline_pane)
-        diff_row.addLayout(baseline_col, 1)
+        for pane, title in ((self._failed_pane, "Failed step inputs"),
+                            (self._baseline_pane, "Baseline step inputs")):
+            pane.setReadOnly(True)
+            pane.setProperty("mono", True)
+            pane.setMinimumHeight(150)
+            diff_row.addWidget(panel(section_title(title), pane), 1)
+        box.addLayout(diff_row, 1)
 
-        layout.addLayout(diff_row, 1)
-
-        layout.addWidget(plain_label(
-            "Candidate mappings (inferred, ranked): select one, then simulate it on Repair",
-            "section-title",
-        ))
         self._candidate_table = QTableWidget(0, 5)
         self._candidate_table.setObjectName("candidate-table")
         self._candidate_table.setHorizontalHeaderLabels(
-            ["source", "target", "reason", "score", "why"]
+            ["Source", "Target", "Reason", "Score", "Why"]
         )
+        self._candidate_table.verticalHeader().setVisible(False)
+        self._candidate_table.setMinimumHeight(120)
+        self._candidate_table.setShowGrid(False)
         self._candidate_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
@@ -137,13 +165,26 @@ class EvidencePage(QWidget):
         self._candidate_table.itemSelectionChanged.connect(
             self._on_candidate_selection_changed
         )
-        layout.addWidget(self._candidate_table, 1)
+        candidates_hint = plain_label("Inferred and ranked. Select one, then simulate it on Repair.")
+        candidates_hint.setProperty("role", "muted")
+        box.addWidget(panel(section_title("Candidate mappings"), candidates_hint,
+                            self._candidate_table), 1)
 
         self._ai_output = plain_label(name="ai-output")
+        self._ai_output.setProperty("role", "cardBody")
         self._ai_output.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        layout.addWidget(self._ai_output)
+        box.addWidget(self._ai_output)
+
+        # A scroll area gives wrapped findings their full height; a plain layout clips them.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(content)
+        self._body = QStackedWidget()
+        self._body.addWidget(self._empty)
+        self._body.addWidget(scroll)
+        layout.addWidget(self._body, 1)
 
     def current_diagnosis(self) -> dict | None:
         """Return the active (baseline-aware when a baseline is loaded) diagnosis."""
@@ -160,6 +201,7 @@ class EvidencePage(QWidget):
         self._raw_envelope = raw_envelope
         self._redacted_envelope = redacted_envelope
         self._trace_path = trace_path
+        self._body.setCurrentIndex(0 if raw_envelope is None else 1)
         if raw_envelope is not None and self._baseline_raw is not None:
             self._diagnosis = diagnose(raw_envelope, self._baseline_raw)
         else:
@@ -175,6 +217,7 @@ class EvidencePage(QWidget):
         self._ai_result = None
         self._ask_ai_btn.setEnabled(True)
         self._stop_ai_btn.setVisible(False)
+        self._spinner.stop()
         self._ai_output.setText(message)
 
     def _open_baseline_dialog(self) -> None:
@@ -197,8 +240,9 @@ class EvidencePage(QWidget):
                 run = labels.index(label)
             self.load_baseline(path, run)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(
-                self, "PlumbDoctor", f"Could not open this baseline.\n\n{exc}"
+            self._error.show_message(
+                "danger", f"Could not open {Path(path).name} as a baseline: {exc}",
+                "Choose another file",
             )
 
     def baseline_envelope(self) -> dict | None:
@@ -213,6 +257,8 @@ class EvidencePage(QWidget):
         self._baseline_redacted = redact_trace(self._baseline_raw)
         suffix = f" (run {run + 1} of {len(runs)})" if len(runs) > 1 else ""
         self._baseline_label.setText(f"Baseline: {Path(path).name}{suffix}")
+        self._baseline_label.setToolTip(path)
+        self._error.hide()
 
         if self._raw_envelope is not None:
             self._diagnosis = diagnose(self._raw_envelope, self._baseline_raw)
@@ -230,7 +276,8 @@ class EvidencePage(QWidget):
         """Forget the baseline: it belongs to the trace it was chosen for."""
         self._baseline_raw = self._baseline_redacted = None
         self._baseline_path = ""
-        self._baseline_label.setText("No baseline selected")
+        self._baseline_label.setText("No baseline selected. Choose a run that worked to compare.")
+        self._baseline_label.setToolTip("")
         self._refresh_panes()
 
     def _refresh_panes(self) -> None:
@@ -380,6 +427,7 @@ class EvidencePage(QWidget):
         number, diagnosis = self._ai_request_number, self._diagnosis
         self._ask_ai_btn.setEnabled(False)
         self._stop_ai_btn.setVisible(True)
+        self._spinner.start()
         self._ai_output.setText(f"Waiting for {request['provider']}…")
 
         def work() -> None:
@@ -405,6 +453,7 @@ class EvidencePage(QWidget):
             return  # stopped, or the trace changed since
         self._ask_ai_btn.setEnabled(True)
         self._stop_ai_btn.setVisible(False)
+        self._spinner.stop()
         self._show_ai_result(result)
 
     def ask_ai(self) -> dict:

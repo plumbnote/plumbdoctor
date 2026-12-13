@@ -13,7 +13,8 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLabel, QWidge
 from plumbdoctor.gui.main_window import MainWindow
 from plumbdoctor.gui.theme import (
     ACCENT,
-    THEMES,
+    ACCENTS,
+    get_tokens,
     THEME_KEY,
     build_stylesheet,
 )
@@ -179,27 +180,30 @@ def test_drag_and_drop_loads_json(trace_page, qt_app):
     assert trace_page.findChild(QWidget, "broken-step") is not None
 
 
-def test_theme_toggle_persists(main_window, qt_app):
+def test_theme_switch_persists_dark_light_and_system(main_window, qt_app):
     assert main_window.current_theme() == "dark"
     dark_qss = build_stylesheet("dark")
     light_qss = build_stylesheet("light")
     assert ACCENT in dark_qss
-    assert THEMES["light"]["accent"] in light_qss  # darker accent: 3:1 contrast on light
-    assert THEMES["dark"]["bg"] in dark_qss
-    assert THEMES["light"]["bg"] in light_qss
+    assert ACCENTS["light"] in light_qss  # deeper accent: 4.5:1 on white
+    assert get_tokens("dark").bg_window in dark_qss
+    assert get_tokens("light").bg_window in light_qss
 
-    toggle = main_window.findChild(QWidget, "theme-toggle")
-    assert toggle is not None
-    toggle.click()
+    main_window.findChild(QWidget, "theme-light").click()
     qt_app.processEvents()
-
     assert main_window.current_theme() == "light"
     assert qt_app.styleSheet() == light_qss
     assert main_window._settings.value(THEME_KEY) == "light"
+    assert main_window.findChild(QWidget, "theme-light").property("selected") is True
 
-    toggle.click()
+    main_window.findChild(QWidget, "theme-dark").click()
     qt_app.processEvents()
-
     assert main_window.current_theme() == "dark"
     assert qt_app.styleSheet() == dark_qss
     assert main_window._settings.value(THEME_KEY) == "dark"
+
+    main_window.findChild(QWidget, "theme-system").click()
+    qt_app.processEvents()
+    assert main_window.theme_preference() == "system"
+    assert main_window._settings.value(THEME_KEY) == "system"
+    assert main_window.current_theme() in ("dark", "light")

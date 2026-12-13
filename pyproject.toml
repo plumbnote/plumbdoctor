@@ -35,7 +35,7 @@ Issues = "https://github.com/plumbnote/plumbdoctor/issues"
 Changelog = "https://github.com/plumbnote/plumbdoctor/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-gui = ["PySide6-Essentials>=6.7"]
+gui = ["PySide6-Essentials>=6.7", "plumbnote-common[qt]>=0.2.0,<0.3"]  # shared design system
 ai = ["keyring>=24"]
 dev = ["pytest>=8", "pytest-qt>=4.4", "pyinstaller>=6", "markdown>=3.5"]
 

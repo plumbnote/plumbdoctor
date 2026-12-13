@@ -167,8 +167,10 @@ def test_ask_ai_runs_on_a_worker_thread(window, qt_app, monkeypatch):
     page.findChild(QPushButton, "ask-ai").click()
     assert page.is_waiting_for_ai()  # returned at once: the UI thread is free
     assert "Waiting for openai" in page.findChild(QLabel, "ai-output").text()
+    assert page._spinner.is_spinning()  # the loading state
     release.set()
     wait_until(qt_app, lambda: not page.is_waiting_for_ai())
+    assert not page._spinner.is_spinning()
     assert seen["thread"] is not threading.main_thread()
     assert seen["request"] is REQUEST  # exactly what the user confirmed
     assert "Map it." in page.findChild(QLabel, "ai-output").text()
@@ -187,6 +189,7 @@ def test_stop_waiting_drops_the_answer(window, qt_app, monkeypatch):
     qt_app.processEvents()
     assert "Stopped waiting" in page.findChild(QLabel, "ai-output").text()
     assert page.findChild(QPushButton, "ask-ai").isEnabled()
+    assert not page._spinner.is_spinning()
 
 
 def test_ask_ai_shows_the_real_reason(window, qt_app, monkeypatch):
