@@ -9,9 +9,11 @@ error result.  Provider ids are filtered to ids in ai._TRANSPORT_IDS, so
 a key pasted as a provider name is never returned.
 """
 
-import json
-import os
 from pathlib import Path
+
+from plumbnote_common.paths import settings_path
+from plumbnote_common.providers import read_providers
+from plumbnote_common.settings import read_settings
 
 from plumbdoctor.ai import _config_dir, _select_transport_provider
 
@@ -40,9 +42,7 @@ def sync_providers(home=None):
     with ``error`` set to ``"not configured"``.
     """
     try:
-        path = os.path.join(_config_dir(home), "providers.json")
-        with open(path, "r", encoding="utf-8-sig") as f:
-            provider, enabled = _select_transport_provider(json.load(f))
+        provider, enabled = _select_transport_provider(read_providers(_config_dir(home)))
     except Exception:
         provider, enabled = None, []
     return {
@@ -55,8 +55,7 @@ def sync_providers(home=None):
 
 def default_settings_path(home=None):
     """Return ``<home>/settings.json`` or ``~/.plumbnote/settings.json``."""
-    directory = _config_dir(home)
-    return Path(directory) / "settings.json"
+    return settings_path(_config_dir(home))
 
 
 def load_theme_preference(path=None, home=None):
@@ -70,10 +69,10 @@ def load_theme_preference(path=None, home=None):
     target = Path(path) if path is not None else default_settings_path(home)
     if not target.is_file():
         return None
-    try:
-        theme = json.loads(target.read_text(encoding="utf-8"))["theme"].strip().lower()
-    except Exception:  # unreadable, not an object, no theme or not a string
+    theme = read_settings(path=target).get("theme")  # {} when unreadable or not an object
+    if not isinstance(theme, str):
         return "dark"
+    theme = theme.strip().lower()
     return theme if theme in _THEME_NAMES else "dark"
 
 
