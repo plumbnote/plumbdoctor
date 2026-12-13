@@ -5,9 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import html
+import queue
 import time
 
-from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -54,7 +55,7 @@ UPDATE_INTERVAL_SECONDS = 24 * 60 * 60
 class MainWindow(QMainWindow):
     """Primary window: sidebar plus stacked Trace / Evidence / Repair pages."""
 
-    update_found = Signal(object)  # {"version", "url"} or None, from the update-check thread
+    update_found = Signal(object)  # {"version", "url"} or None, emitted on the UI thread
 
     def __init__(
         self,
@@ -137,6 +138,12 @@ class MainWindow(QMainWindow):
         self._update_label.hide()
         side_layout.addWidget(self._update_label)
         self.update_found.connect(self._show_update)
+        # The check thread only puts its answer here; this window's timer picks it up. A thread that
+        # emitted into the window itself could crash the process if the window was already gone.
+        self._update_queue: queue.SimpleQueue = queue.SimpleQueue()
+        self._update_timer = QTimer(self)
+        self._update_timer.setInterval(100)
+        self._update_timer.timeout.connect(self._poll_update)
 
         self._theme_toggle = QPushButton()
         self._theme_toggle.setObjectName("theme-toggle")
@@ -360,8 +367,17 @@ class MainWindow(QMainWindow):
         if not self.update_check_enabled() or 0 <= now - last < UPDATE_INTERVAL_SECONDS:
             return False
         self._settings.setValue(UPDATE_LAST_KEY, now)
-        updater.check_in_background(self.update_found.emit, fetch=fetch)
+        updater.check_in_background(self._update_queue.put, fetch=fetch)
+        self._update_timer.start()
         return True
+
+    def _poll_update(self) -> None:
+        try:
+            found = self._update_queue.get_nowait()
+        except queue.Empty:
+            return
+        self._update_timer.stop()
+        self.update_found.emit(found)
 
     def _show_update(self, found) -> None:
         if not found or not self.update_check_enabled():
