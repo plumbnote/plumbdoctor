@@ -46,6 +46,36 @@ Regression 1 passed: fixed by the mapping
 Regression 2 passed: inputs already satisfied
 ```
 
+## Use it from Claude, Cursor, VS Code or your terminal agent
+
+`plumbdoctor mcp` is a local MCP server (stdio, no extra install). Connect a client with one
+command; `plumbdoctor mcp setup` alone lists them all and changes nothing:
+
+| Client | Command |
+|---|---|
+| Claude Desktop | `plumbdoctor mcp setup --client claude-desktop` (writes its config, keeps a `.bak`) |
+| Cursor | `plumbdoctor mcp setup --client cursor` (writes `~/.cursor/mcp.json`) |
+| VS Code | `plumbdoctor mcp setup --client vscode` (prints the `.vscode/mcp.json` snippet) |
+| Claude Code | `plumbdoctor mcp setup --client claude-code` (prints the `claude mcp add` command) |
+| Codex CLI | `plumbdoctor mcp setup --client codex` (prints the `codex mcp add` command) |
+| Gemini CLI | `plumbdoctor mcp setup --client gemini` (writes `~/.gemini/settings.json`) |
+| OpenCode | `plumbdoctor mcp setup --client opencode` (prints the `opencode mcp add` command) |
+
+Add `--print` to see the JSON without writing it. Restart the client afterwards.
+
+Tools (all read-only, nothing leaves your machine, no AI provider is called):
+
+- `diagnose_run`: the first broken step, CONFIRMED vs INFERRED findings and mapping candidates.
+- `show_timeline`: the steps of a run in order, with status and duration.
+- `list_examples`: the bundled sample traces with their paths, to try it with no file of your own.
+- `verify_mapping`: simulate `SOURCE=TARGET` mappings on the failed run and older runs; verified or not.
+
+Skill: `plumbdoctor skill install` puts the PlumbDoctor skill in `~/.claude/skills` for Claude
+Code; for Claude.ai or Claude Desktop, zip the folder holding the file that `plumbdoctor skill path` prints and upload it.
+
+ChatGPT and Grok only connect to MCP servers on the internet, which PlumbDoctor does not offer,
+and Grok has no official local CLI to set up.
+
 ## Next steps
 
 - `plumbdoctor examples` lists the bundled n8n, Airflow and tool-call traces, with a ready
@@ -251,6 +281,8 @@ plumbdoctor timeline TRACE
 plumbdoctor diagnose TRACE [--baseline PATH [--baseline-run N]] [--format text|json]
 plumbdoctor verify   TRACE --map SOURCE=TARGET [--map ...] [--baseline PATH] [--regression PATH ...]
 plumbdoctor report   TRACE --out PATH [--baseline PATH] [--map ...] [--regression PATH ...]
+plumbdoctor mcp      [setup [--client CLIENT] [--print]]
+plumbdoctor skill    install | path
 plumbdoctor --help | --version
 ```
 
@@ -265,6 +297,8 @@ plumbdoctor --help | --version
   checked, or the failed run has no missing input for a mapping to fill.
 - `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
   `--regression` needs `--map`.
+- `mcp` runs the MCP server on stdio; `mcp setup` connects a client and `skill` installs the
+  Claude skill (see [Use it from Claude, Cursor, VS Code or your terminal agent](#use-it-from-claude-cursor-vs-code-or-your-terminal-agent)).
 - `--run N` picks a run in a file that holds several (default: the first). An empty run is an error only when it is the one you pick.
 - `--help` works after any command and ends with worked examples. `--debug` (or `PLUMB_DEBUG=1`; any value but empty or `0`) prints the traceback behind
   an error.

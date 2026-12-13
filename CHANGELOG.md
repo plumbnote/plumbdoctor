@@ -16,6 +16,9 @@ Fixed (simplify pass)
 - `PLUMB_DEBUG` is on for any value except empty or `0` (it was only `1`), as in the other Plumb apps.
 
 Added
+- `plumbdoctor mcp`: a local MCP server (stdio, standard library only) with four read-only tools: `diagnose_run`, `show_timeline`, `list_examples` and `verify_mapping`. No AI provider is called.
+- `plumbdoctor mcp setup --client CLIENT` connects Claude Desktop, Cursor or Gemini CLI (merges into their JSON config, keeps a `.bak`, refuses a config that is not valid JSON) and prints the setup for Claude Code, Codex CLI, OpenCode and VS Code. Without `--client` it lists every client and changes nothing; `--print` shows the JSON without writing.
+- A Claude skill ships in the package: `plumbdoctor skill install` copies it to `~/.claude/skills/plumbdoctor/`, `plumbdoctor skill path` shows the file.
 - `plumbdoctor examples` lists the bundled sample traces (n8n, Airflow, tool-call transcript) and prints a `diagnose` command for each failed run.
 - `--help` ends with worked examples.
 - `--debug`, or `PLUMB_DEBUG=1`, prints the traceback behind an error.
