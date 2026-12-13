@@ -51,12 +51,13 @@ not a field the run received. Check the spelling against `Observed keys` in `dia
 
 - **`plumbdoctor-gui` says the gui extra is missing.** `pipx install "plumbdoctor[gui]"` (or
   `pip install "plumbdoctor[gui]"`).
-- **"AI: off" in the sidebar.** The AI hook is optional and off until you configure a provider:
-  see the README, "Optional AI hook".
+- **"AI: off" in the sidebar.** The AI hook is optional and off until you set up a provider in
+  PlumbCenter → Providers; click **turn on** next to it for the steps, or see the README,
+  "Optional AI hook".
 - **An update notice appears.** The app checks GitHub Releases at most once a day. Turn it off
   with `PLUMBDOCTOR_NO_UPDATE_CHECK=1` or **Turn the update check on or off** in the `Ctrl+K`
   palette. See [Privacy](PRIVACY.md).
-- **Lost?** Press **?** (or F1) for guided tours, or run `plumbdoctor guide`.
+- **Lost?** Click **Guide** in the sidebar (or press ? or F1) for guided tours, or run `plumbdoctor guide`.
 
 ## The MCP server
 

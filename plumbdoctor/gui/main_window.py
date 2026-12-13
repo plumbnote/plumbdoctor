@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QSplitter,
     QStackedWidget,
@@ -40,7 +41,7 @@ from plumbdoctor.gui.theme import (
     set_icon,
 )
 from plumbdoctor.gui.trace_page import TracePage
-from plumbdoctor import updater
+from plumbdoctor import __version__, updater
 from plumbnote_common import design
 from plumbnote_common import qt as pn
 from plumbdoctor.providers import (
@@ -52,6 +53,14 @@ from plumbdoctor.providers import (
 
 UPDATE_CHECK_KEY = "updates/check"
 UPDATE_LAST_KEY = "updates/last_check"
+GUIDE_SEEN_KEY = "guide/seen"
+AI_OFF_TEXT = "AI: off · <a href=\"#ai\">turn on</a>"
+AI_HELP = (
+    "Ask AI uses the provider that is active in PlumbCenter → Providers. Add a provider there and "
+    "make it active; PlumbDoctor picks it up from ~/.plumbnote/providers.json at once, with no "
+    "restart.\n\nAI is optional: the diagnosis, evidence and repair never use it, and nothing is "
+    "sent unless you click Ask AI and confirm."
+)
 UPDATE_INTERVAL_SECONDS = 24 * 60 * 60
 
 
@@ -76,7 +85,7 @@ class MainWindow(QMainWindow):
         palette = theme.apply(QApplication.instance(), resolved)
 
         super().__init__(parent)
-        self.setWindowTitle("PlumbDoctor")
+        self.setWindowTitle(f"PlumbDoctor {__version__}")
         self.resize(1100, 720)
 
         self._settings = settings
@@ -138,14 +147,16 @@ class MainWindow(QMainWindow):
 
         side_layout.addStretch()
 
-        self._provider_label = QLabel("AI: off")
+        self._provider_label = QLabel(AI_OFF_TEXT)
         self._provider_label.setObjectName("provider-status")
         self._provider_label.setProperty("role", "muted")
         self._provider_label.setWordWrap(True)
+        self._provider_label.setTextFormat(Qt.TextFormat.RichText)  # only fixed text: provider names go through html.escape
         self._provider_label.setToolTip(
-            "Optional AI provider, read from ~/.plumbnote/providers.json. "
+            "Optional. Set up an AI provider in PlumbCenter → Providers to use Ask AI. "
             "Nothing is sent unless you click Ask AI and confirm."
         )
+        self._provider_label.linkActivated.connect(lambda _link: self.show_ai_help())
         side_layout.addWidget(self._provider_label)
 
         self._update_label = QLabel()
@@ -164,6 +175,24 @@ class MainWindow(QMainWindow):
         self._update_timer.timeout.connect(self._poll_update)
 
         side_layout.addSpacing(8)
+        footer = QHBoxLayout()
+        footer.setSpacing(4)
+        self.guide_button = QPushButton("Guide")
+        self.guide_button.setObjectName("guide-button")
+        self.guide_button.setProperty("variant", "ghost")
+        self.guide_button.setToolTip("Step-by-step guide to each screen (? or F1)")
+        set_icon(self.guide_button, "info", self._palette.text_muted)
+        self.guide_button.clicked.connect(lambda: self.open_guide())
+        self.commands_button = QPushButton("Commands")
+        self.commands_button.setObjectName("commands-button")
+        self.commands_button.setProperty("variant", "ghost")
+        self.commands_button.setToolTip("Command palette (Ctrl+K)")
+        set_icon(self.commands_button, "command", self._palette.text_muted)
+        self.commands_button.clicked.connect(self.open_command_palette)
+        footer.addWidget(self.guide_button, 1)
+        footer.addWidget(self.commands_button, 1)
+        side_layout.addLayout(footer)
+        side_layout.addSpacing(4)
         segmented = QFrame()
         segmented.setObjectName("theme-switch")
         segmented.setProperty("segmented", True)
@@ -356,6 +385,7 @@ class MainWindow(QMainWindow):
     def command_entries(self) -> list[CommandEntry]:
         return [
             CommandEntry("help.guide", "Open the guide", "Help", "?", lambda: self.open_guide()),
+            CommandEntry("help.ai", "How to turn on Ask AI", "Help", "", self.show_ai_help),
             CommandEntry("updates.toggle", "Turn the update check on or off", "Help", "",
                          self._toggle_update_check),
             CommandEntry("nav.trace", "Go to Trace", "Navigate", "", lambda: self.show_page(0)),
@@ -451,12 +481,24 @@ class MainWindow(QMainWindow):
 
     def open_guide(self, tour: str = "start") -> GuideDialog:
         """Show the guide (the ? key) on the given tour."""
+        self._settings.setValue(GUIDE_SEEN_KEY, True)
         if self.guide is None:
             self.guide = GuideDialog(self)
         self.guide.start(tour)
         self.guide.show()
         self.guide.raise_()
         return self.guide
+
+    def open_guide_on_first_run(self) -> bool:
+        """Open the guide if it has never been opened on this machine. Returns whether it opened."""
+        if str(self._settings.value(GUIDE_SEEN_KEY, "false")).lower() == "true":
+            return False
+        self.open_guide()
+        return True
+
+    def show_ai_help(self) -> None:
+        """Explain where Ask AI gets its provider (PlumbCenter → Providers)."""
+        QMessageBox.information(self, "Turn on Ask AI", AI_HELP)
 
     def create_command_palette(self) -> CommandPaletteDialog:
         return CommandPaletteDialog(self.command_entries(), self)
@@ -466,7 +508,7 @@ class MainWindow(QMainWindow):
 
     def _on_providers_updated(self, summary: dict) -> None:
         status = format_provider_status(summary)
-        self._provider_label.setText("AI: off" if status == "Not configured" else status)
+        self._provider_label.setText(AI_OFF_TEXT if status == "Not configured" else html.escape(status))
 
     def _on_shared_theme(self, preference: str) -> None:
         self.set_theme(preference)

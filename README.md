@@ -276,14 +276,16 @@ plumbdoctor-gui demo/fixture.json
   with the reason for each. **Ask AI** is optional and asks before it sends anything.
 - **Repair.** Simulate the selected mapping on a copy of the failed run, check it against other
   recorded runs, and export JSON, Markdown, HTML or JUnit reports.
-- **Guide.** `?` (or F1) opens the "Your first diagnosis" walkthrough, with tours of the Trace,
+- **Guide.** The **Guide** button in the sidebar, `?` or F1 opens the "Your first diagnosis" walkthrough, with tours of the Trace,
   Evidence and Repair screens. It switches to each screen and outlines the control each step
-  talks about.
+  talks about. It opens by itself the first time you start the app.
 - **Theme.** Dark, Light or System (follows the OS live) at the bottom of the sidebar.
-- **Command palette.** `Ctrl+K` jumps between pages, opens a trace or the example, toggles
+- **Command palette.** `Ctrl+K` or the **Commands** button jumps between pages, opens a trace or the example, toggles
   secrets, switches the theme, opens the guide, or exports a report.
 - **Empty and error states.** Each page says what to do when it has nothing to show. A file
   that cannot be opened or a report that cannot be written shows an inline banner, not a dialog.
+- **AI status.** The sidebar shows the active PlumbCenter provider, or "AI: off · turn on";
+  the link explains how to set one up in PlumbCenter → Providers.
 - **Update check.** At most once a day the app asks GitHub Releases whether a newer version
   exists and shows a link; nothing is downloaded. Turn it off with `PLUMBDOCTOR_NO_UPDATE_CHECK=1`
   or from the command palette ([Privacy](docs/PRIVACY.md)).
