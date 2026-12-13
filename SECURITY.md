@@ -2,11 +2,13 @@
 
 ## Supported versions
 
-Security fixes go to the current `main` branch. Release tags use `v*`.
+Security fixes go to the latest release only.
 
 ## Reporting a vulnerability
 
-Open a private GitHub security advisory on [plumbnote/plumbdoctor](https://github.com/plumbnote/plumbdoctor/security/advisories/new). Do not include live API keys, customer traces, or other secrets in the report.
+Report vulnerabilities privately through GitHub private vulnerability reporting: <https://github.com/plumbnote/plumbdoctor/security/advisories/new>. Do not open a public issue or pull request for an unfixed vulnerability, and do not send reports by email.
+
+Include what you found, how to reproduce it, and the PlumbDoctor version. You will get a first reply within 7 days. Do not include live API keys, customer traces, or other secrets in the report.
 
 ## Secrets
 

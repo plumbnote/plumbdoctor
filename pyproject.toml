@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-authors = [{ name = "Plumbnote" }]
+authors = [{ name = "Nikolas Stepan / Plumbnote" }]
 keywords = ["workflow-automation", "debugging", "data-contracts", "n8n", "airflow", "agents", "trace", "qt"]
 classifiers = [
     "Development Status :: 4 - Beta",
