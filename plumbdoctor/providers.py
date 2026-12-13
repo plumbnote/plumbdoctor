@@ -9,11 +9,11 @@ error result.  Provider ids are filtered to ids in ai._TRANSPORT_IDS, so
 a key pasted as a provider name is never returned.
 """
 
-import json
 from pathlib import Path
 
 from plumbnote_common.paths import settings_path
 from plumbnote_common.providers import read_providers
+from plumbnote_common.settings import read_settings
 
 from plumbdoctor.ai import _config_dir, _select_transport_provider
 
@@ -42,29 +42,15 @@ def sync_providers(home=None):
     with ``error`` set to ``"not configured"``.
     """
     try:
-        config = read_providers(_config_dir(home))
-        provider, enabled = _select_transport_provider(config)
-        if provider is None:
-            return {
-                "configured": False,
-                "provider": None,
-                "enabled": [],
-                "error": NOT_CONFIGURED,
-            }
-
-        return {
-            "configured": True,
-            "provider": provider,
-            "enabled": enabled,
-            "error": None,
-        }
+        provider, enabled = _select_transport_provider(read_providers(_config_dir(home)))
     except Exception:
-        return {
-            "configured": False,
-            "provider": None,
-            "enabled": [],
-            "error": NOT_CONFIGURED,
-        }
+        provider, enabled = None, []
+    return {
+        "configured": provider is not None,
+        "provider": provider,
+        "enabled": enabled,
+        "error": None if provider is not None else NOT_CONFIGURED,
+    }
 
 
 def default_settings_path(home=None):
@@ -83,19 +69,11 @@ def load_theme_preference(path=None, home=None):
     target = Path(path) if path is not None else default_settings_path(home)
     if not target.is_file():
         return None
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except Exception:
+    theme = read_settings(path=target).get("theme")  # {} when unreadable or not an object
+    if not isinstance(theme, str):
         return "dark"
-    if not isinstance(data, dict):
-        return "dark"
-    raw = data.get("theme")
-    if not isinstance(raw, str):
-        return "dark"
-    normalized = raw.strip().lower()
-    if normalized in _THEME_NAMES:
-        return normalized
-    return "dark"
+    theme = theme.strip().lower()
+    return theme if theme in _THEME_NAMES else "dark"
 
 
 def format_provider_status(summary):

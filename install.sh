@@ -6,18 +6,18 @@
 # Installs the CLI and the desktop app with pipx when available, then uv, then a
 # private venv. It never uses sudo, never edits your shell startup files, and
 # never executes a downloaded binary. Overrides: PLUMBDOCTOR_REF (branch or tag,
-# e.g. v1.1.0), PLUMBDOCTOR_PYTHON, PLUMBDOCTOR_INSTALL_DIR, PLUMBDOCTOR_BIN_DIR,
+# default v1.2.0), PLUMBDOCTOR_PYTHON, PLUMBDOCTOR_INSTALL_DIR, PLUMBDOCTOR_BIN_DIR,
 # PLUMBDOCTOR_SOURCE, PLUMBDOCTOR_ARCHIVE_URL, PLUMBDOCTOR_METHOD
 # (auto|pipx|uv|venv). PLUMBDOCTOR_INSTALL_DRY_RUN=1 prints the plan only.
 set -eu
 
 REPO="${PLUMBDOCTOR_REPO:-plumbnote/plumbdoctor}"
-REF="${PLUMBDOCTOR_REF:-main}"
+REF="${PLUMBDOCTOR_REF:-v1.2.0}"
 ASSET_URL="${PLUMBDOCTOR_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBDOCTOR_SOURCE:-}"
 DRY_RUN="${PLUMBDOCTOR_INSTALL_DRY_RUN:-0}"
 METHOD="${PLUMBDOCTOR_METHOD:-auto}"
-DONE="Done. Run: plumbdoctor-gui   (or plumbdoctor --help)"
+DONE="Done. First run: plumbdoctor demo   (desktop app: plumbdoctor-gui)"
 case "$METHOD" in
     auto|pipx|uv|venv) ;;
     *) echo 'plumbdoctor install: PLUMBDOCTOR_METHOD must be auto, pipx, uv or venv' >&2; exit 1 ;;
@@ -100,13 +100,13 @@ exec "$VENV/bin/python" -m plumbdoctor "\$@"
 EOF
     cat > "$BIN_DIR/plumbdoctor-gui" <<EOF
 #!/bin/sh
-exec "$VENV/bin/python" -m plumbdoctor.gui.app "\$@"
+exec "$VENV/bin/plumbdoctor-gui" "\$@"
 EOF
     chmod 755 "$BIN_DIR/plumbdoctor" "$BIN_DIR/plumbdoctor-gui"
 fi
 
 case ":${PATH:-}:" in
     *":$BIN_DIR:"*) ;;
-    *) say "Add $BIN_DIR to PATH, then run: plumbdoctor-gui" ;;
+    *) say "Add $BIN_DIR to PATH, then run: plumbdoctor demo" ;;
 esac
 say "$DONE"

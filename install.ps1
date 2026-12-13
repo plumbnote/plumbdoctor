@@ -4,7 +4,7 @@
 #
 # Installs the CLI and the desktop app with pipx when available, then uv, then a
 # private venv under %LOCALAPPDATA%\PlumbDoctor. No admin rights, no downloaded
-# binary execution. Overrides: -Ref (branch or tag, e.g. v1.1.0), -Source,
+# binary execution. Overrides: -Ref (branch or tag, default v1.2.0), -Source,
 # -Method (auto|pipx|uv|venv), -InstallDir, -BinDir, -NoPathUpdate, -NoShortcut,
 # -DryRun. Matching PLUMBDOCTOR_* environment variables work too, which is handy
 # with `irm | iex`.
@@ -24,7 +24,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($env:PLUMBDOCTOR_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
 $Repo = if ($env:PLUMBDOCTOR_REPO) { $env:PLUMBDOCTOR_REPO } else { 'plumbnote/plumbdoctor' }
-if (-not $Ref) { $Ref = 'main' }
+if (-not $Ref) { $Ref = 'v1.2.0' }
 if (-not $Method) { $Method = 'auto' }
 $AssetUrl = if ($env:PLUMBDOCTOR_ARCHIVE_URL) {
     $env:PLUMBDOCTOR_ARCHIVE_URL
@@ -59,7 +59,7 @@ if ($Source) {
     $Spec = "plumbdoctor[gui] @ $AssetUrl"
     Write-Host "Source: $AssetUrl"
 }
-$DoneMessage = 'Done. Run: plumbdoctor-gui   (or plumbdoctor --help)'
+$DoneMessage = 'Done. First run: plumbdoctor demo   (desktop app: plumbdoctor-gui)'
 
 $pipx = Get-Command pipx -ErrorAction SilentlyContinue
 $uv = Get-Command uv -ErrorAction SilentlyContinue

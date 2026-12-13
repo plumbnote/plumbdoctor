@@ -4,7 +4,7 @@ import os
 import sys
 from importlib.util import find_spec
 
-from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = os.path.dirname(SPECPATH)
 sys.path.insert(0, ROOT)
@@ -19,6 +19,9 @@ datas = [
     (os.path.join(ROOT, "assets", "logo.png"), "assets"),
     # `plumbdoctor demo` and the app's "Open example" read these next to the package.
     (os.path.join(ROOT, "plumbdoctor", "examples"), os.path.join("plumbdoctor", "examples")),
+    (os.path.join(ROOT, "plumbdoctor", "skill"), os.path.join("plumbdoctor", "skill")),
+    # The MCP server serves the trace JSON Schema from here.
+    (os.path.join(ROOT, "plumbdoctor", "reference"), os.path.join("plumbdoctor", "reference")),
 ]
 
 # The release app must read keys from the OS keyring (the README's documented
@@ -26,6 +29,10 @@ datas = [
 if find_spec("keyring") is None:
     raise SystemExit('keyring is not installed: pip install -e ".[gui,dev,ai]" before building.')
 hidden += collect_submodules("keyring.backends")
+
+# The shared design system: its Inter and JetBrains Mono fonts, Lucide icons and their licences.
+hidden += collect_submodules("plumbnote_common")
+datas += collect_data_files("plumbnote_common")
 datas += copy_metadata("keyring")
 
 # Essentials only: keep Addons modules out even if they are installed locally.
@@ -67,7 +74,7 @@ def analyse(script):
     )
 
 
-gui = analyse(launcher("gui", "plumbdoctor.gui.app"))
+gui = analyse(launcher("gui", "plumbdoctor.gui"))
 cli = analyse(launcher("cli", "plumbdoctor.cli"))
 
 gui_exe = EXE(

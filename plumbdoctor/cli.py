@@ -1,16 +1,21 @@
 """Command-line interface for PlumbDoctor."""
 
+import difflib
+import errno
 import json
 import os
 import sys
 import tempfile
+import traceback
 from importlib.util import find_spec
 
 from .diagnose import diagnose, format_diagnosis, format_timeline
 from .importers import FORMAT_LABELS
-from .repair import format_verify, load_regressions, verify
-from .report import write_report
-from .trace import EmptyTraceError, dump_trace, load_document, redact, redact_trace
+from .repair import format_verify, verify
+from .report import FORMATS, format_for, render_report, write_report
+from .trace import (
+    EmptyTraceError, check_steps, dump_trace, load_document, redact, redact_trace,
+)
 
 USAGE = """usage: plumbdoctor COMMAND TRACE [options]
 
@@ -18,14 +23,23 @@ Find the first broken handoff in an automation workflow run.
 
 commands:
   demo [--out PATH]                              run the bundled broken n8n example end to end
+  examples                                       list the bundled sample traces, with commands to try
   import TRACE [--out PATH]                      print or write the redacted trace
   timeline TRACE                                 list the steps in execution order
-  diagnose TRACE [--baseline PATH] [--format text|json]
-                                                 report the first broken step
+  diagnose TRACE [--baseline PATH] [--format text|json|markdown|html|junit] [--out PATH]
+                                                 report the first broken step (JUnit: one test
+                                                 case per finding)
   verify TRACE --map SOURCE=TARGET [--map ...] [--baseline PATH] [--regression PATH ...]
                                                  simulate a mapping on recorded runs (exit 1 if rejected or not verified)
-  report TRACE --out PATH [--baseline PATH] [--map SOURCE=TARGET ...] [--regression PATH ...]
-                                                 write a .json, .md or .html report
+  report TRACE --out PATH [--format json|markdown|html|junit] [--baseline PATH]
+         [--map SOURCE=TARGET ...] [--regression PATH ...]
+                                                 write a report; without --format the extension
+                                                 picks it: .json, .md, .html or .xml (JUnit)
+  guide [TOUR]                                   step-by-step tours of the app (no TOUR: list them)
+  mcp                                            run the MCP server (stdio) for Claude, Cursor, VS Code, ...
+  mcp setup [--client CLIENT] [--print]          connect an AI client: claude-desktop, cursor, gemini,
+                                                 claude-code, codex, opencode, vscode (no --client: list them)
+  skill install | skill path                     install the Claude skill to ~/.claude/skills, or show its file
 
 TRACE is a PlumbDoctor step file (.json/.jsonl), an n8n execution, an Airflow
 task-instance list, or an OpenAI-style tool-call transcript. In a file with
@@ -39,23 +53,46 @@ exit codes (shared by all Plumb apps):
   0    success: no broken handoff / repair verified
   1    the check ran and found something: broken handoff / repair rejected, or not
        verified because some regression runs could not be checked
-  2    could not do it: wrong command line, or a bad, missing, empty (no steps) or
-       corrupt file (the message says which)
-  130  interrupted
+  2    usage or input error: wrong command line, or a bad, missing, unreadable,
+       empty (no steps) or corrupt file (the message says which)
+  3    runtime error you did not cause: a write failed (disk full, ...) or an
+       unexpected internal error
+  130  interrupted (Ctrl-C)
+
+examples:
+  plumbdoctor demo                               see the whole journey first, no files needed
+  plumbdoctor examples                           sample n8n, Airflow and tool-call traces to try
+  plumbdoctor diagnose run.json                  find the first broken step (exit 1 if broken)
+  plumbdoctor diagnose run.json --baseline good.json
+                                                 compare with a run that worked
+  plumbdoctor verify run.json --map contact_email=email --regression older-runs.json
+                                                 check a fix on the failed run and older runs
+  plumbdoctor report run.json --map contact_email=email --out report.html
+  plumbdoctor diagnose run.json --format junit --out junit.xml
+                                                 one JUnit test case per finding, for CI
+  plumbdoctor mcp setup --client claude-desktop  use PlumbDoctor from Claude Desktop
 
 Nothing is sent anywhere and no workflow is re-run: verify applies the mapping
 to a copy of the recorded step inputs.
 
   -h, --help     show this help
   -V, --version  show the version
+  --debug        show the traceback behind an error (or set PLUMB_DEBUG=1)
 
 Desktop app: plumbdoctor-gui"""
 
 EXAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "examples")
 
 
+_TRY_EXAMPLES = "'plumbdoctor examples' lists sample traces to try"
+
+
 class _Usage(Exception):
     """A command line the user has to fix. Exit code 2."""
+
+
+class _RuntimeFailure(Exception):
+    """A failure the user did not cause directly (I/O). Exit code 3."""
 
 
 def _options(args, spec, trace=True):
@@ -63,12 +100,13 @@ def _options(args, spec, trace=True):
     path = None
     if trace:
         if not args or args[0].startswith("--"):
-            raise _Usage("missing TRACE argument")
+            raise _Usage("missing TRACE argument: give the path of a run export "
+                         f"(no trace yet? {_TRY_EXAMPLES})")
         path, args = args[0], args[1:]
     values = {name: [] for name in spec}
     for i in range(0, len(args), 2):
         if args[i] not in spec:
-            raise _Usage(f"unknown argument: {args[i]}")
+            raise _Usage(f"unknown argument: {args[i]} (see 'plumbdoctor --help')")
         if i + 1 >= len(args):
             raise _Usage(f"{args[i]} requires {spec[args[i]]}")
         values[args[i]].append(args[i + 1])
@@ -87,13 +125,14 @@ def _load(path, run=None, flag="--run"):
     """One run of a trace file. run is the 1-based --run value, or None."""
     if os.path.isdir(path):
         raise _Usage(f"{path} is a folder, not a trace file")
-    runs = load_document(path)
+    runs = load_document(path, require_steps=False)  # an empty run 2 must not block run 3
     try:
         index = int(run or 1)
     except ValueError:
         raise _Usage(f"{flag} requires a number") from None
     if not 1 <= index <= len(runs):
         raise _Usage(f"{flag} must be between 1 and {len(runs)} for this file")
+    check_steps(runs[index - 1], index, len(runs))
     return runs[index - 1]
 
 
@@ -109,9 +148,21 @@ def _write(out, write):
     """Run write(); a failure names the output file, not an input."""
     try:
         write()
-    except OSError as e:
+    except PermissionError as e:
+        if os.path.isdir(out):  # Windows reports a folder as --out as access denied
+            raise _Usage(f"cannot write {out}: it is a folder") from None
+        # Access denied is the environment (permissions, a locked file), not the command line.
+        raise _RuntimeFailure(f"cannot write {out}: {e.strerror}") from None
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError) as e:
+        # The --out path itself is wrong: the user can fix it.
         reason = "the folder does not exist" if isinstance(e, FileNotFoundError) else e.strerror
         raise _Usage(f"cannot write {out}: {reason}") from None
+    except OSError as e:
+        if e.errno in (errno.EINVAL, errno.ENAMETOOLONG) and e.filename is not None:
+            # A name the OS refuses ("rep?.json" on Windows): the user can fix it.
+            raise _Usage(f"cannot write {out}: {e.strerror}") from None
+        # disk full, device error, ...
+        raise _RuntimeFailure(f"cannot write {out}: {e.strerror or e}") from None
 
 
 def _output(out, *inputs):
@@ -140,15 +191,62 @@ def _warn_unknown_sources(envelope, mappings):
 
 
 def _regressions(paths):
-    return [run for path in paths for run in load_regressions(path)]
+    return [run for path in paths for run in load_document(path)]
+
+
+def _classify(e):
+    """(exit code, one-line message) for an error that ended a command."""
+    if isinstance(e, (_Usage, EmptyTraceError)):
+        return 2, str(e)
+    if isinstance(e, _RuntimeFailure):
+        return 3, str(e)
+    if isinstance(e, FileNotFoundError):
+        return 2, f"file not found: {e.filename} (check the path; {_TRY_EXAMPLES})"
+    if isinstance(e, OSError) and e.filename is not None:
+        return 2, f"cannot open {e.filename}: {e.strerror}"
+    if isinstance(e, json.JSONDecodeError):
+        return 2, f"invalid JSON: {e}"
+    if isinstance(e, UnicodeDecodeError):
+        return 2, "trace is not UTF-8 text"
+    if isinstance(e, ValueError):  # the loaders' "this file is wrong" errors
+        return 2, str(e)
+    return 3, (f"unexpected internal error: {type(e).__name__}: {e} "
+               "(run with --debug or PLUMB_DEBUG=1 for the traceback)")
 
 
 def main(argv=None):
+    """Run one command and return its exit code (see USAGE). Never raises."""
     if argv is None:
         argv = sys.argv[1:]
+    debug = "--debug" in argv or os.environ.get("PLUMB_DEBUG", "") not in ("", "0")
+    argv = [arg for arg in argv if arg != "--debug"]
+    try:
+        code = _run(argv, debug)
+        sys.stdout.flush()  # a closed pipe shows here, not at interpreter exit
+        return code
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 130
+    except OSError as e:
+        if not _pipe_closed(e):
+            print(f"plumbdoctor: error: cannot write the output: {e}", file=sys.stderr)
+            return 3
+        # Whoever read our output went away (| head). Point stdout at devnull
+        # so the interpreter's final flush does not fail again.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        return 3
 
+
+def _pipe_closed(e):
+    """True when stdout's reader went away. Windows reports EINVAL, not EPIPE."""
+    return isinstance(e, BrokenPipeError) or (
+        isinstance(e, OSError) and e.filename is None and e.errno in (errno.EPIPE, errno.EINVAL))
+
+
+def _run(argv, debug):
     if not argv:
-        print("error: no command given", file=sys.stderr)
+        print("plumbdoctor: error: no command given", file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 2
 
@@ -163,30 +261,25 @@ def main(argv=None):
 
     handler = COMMANDS.get(command)
     if handler is None:
-        print(f"error: unknown command: {command}", file=sys.stderr)
+        close = difflib.get_close_matches(command, COMMANDS, n=1)
+        hint = f"did you mean '{close[0]}'? " if close else ""
+        print(f"plumbdoctor: error: unknown command: {command} ({hint}see 'plumbdoctor --help')",
+              file=sys.stderr)
         return 2
 
     # Trace files are untrusted input: every way they can be bad ends here as
-    # one line on stderr and exit 2, never a traceback.
+    # one line on stderr and exit 2; anything else is exit 3. No traceback
+    # unless --debug or PLUMB_DEBUG=1.
     try:
         return handler(argv[1:])
-    except _Usage as e:
-        message = str(e)
-    except EmptyTraceError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 2
-    except FileNotFoundError as e:
-        message = f"file not found: {e.filename}"
-    except OSError as e:
-        message = f"cannot open {e.filename}: {e.strerror}"
-    except json.JSONDecodeError as e:
-        message = f"invalid JSON: {e}"
-    except UnicodeDecodeError:
-        message = "trace is not UTF-8 text"
-    except ValueError as e:
-        message = str(e)
-    print(f"error: {message}", file=sys.stderr)
-    return 2
+    except Exception as e:
+        if _pipe_closed(e):
+            raise
+        code, message = _classify(e)
+        if debug:
+            traceback.print_exc()
+        print(f"plumbdoctor: error: {message}", file=sys.stderr)
+        return code
 
 
 def cmd_import(args):
@@ -210,28 +303,48 @@ def cmd_timeline(args):
     return 0
 
 
+_DIAGNOSE_FORMATS = ("text", "json", "markdown", "html", "junit")
+
+
 def cmd_diagnose(args):
     path, opts = _options(args, {
         "--baseline": "a PATH", "--baseline-run": "a number",
-        "--format": "a value", "--run": "a number",
+        "--format": "a value", "--run": "a number", "--out": "a PATH",
     })
-    fmt = _one(opts, "--format", "text")
-    if fmt not in ("text", "json"):
-        raise _Usage("--format must be 'text' or 'json'")
+    out = _one(opts, "--out")
+    fmt = _one(opts, "--format") or (out and format_for(out)) or "text"
+    if fmt not in _DIAGNOSE_FORMATS:
+        raise _Usage(f"--format must be one of: {', '.join(_DIAGNOSE_FORMATS)}")
+    if out is not None:
+        _output(out, path, _one(opts, "--baseline"))
     diagnosis = diagnose(_load(path, _one(opts, "--run")), _baseline(opts))
     # Step names and error text come from the trace: mask secrets before printing.
     shown = redact(diagnosis)
     if fmt == "json":
-        sys.stdout.write(json.dumps(shown, indent=2, ensure_ascii=False) + "\n")
+        text = json.dumps(shown, indent=2, ensure_ascii=False) + "\n"
+    elif fmt == "text":
+        text = format_diagnosis(shown)
     else:
-        sys.stdout.write(format_diagnosis(shown))
+        text = render_report({"trace_path": path, "baseline_path": _one(opts, "--baseline") or "",
+                              "diagnosis": diagnosis, "mapping": [], "verify": None, "ai": None}, fmt)
+    if out is None:
+        sys.stdout.write(text)
+    else:
+        def write():
+            with open(out, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        _write(out, write)
+        print(f"Diagnosis written to {out}", file=sys.stderr)
     return 0 if diagnosis["ok"] else 1
 
 
-def _verify(path, opts):
+def _inputs(path, opts):
+    """(failed run, baseline run or None, regression runs): every file loaded once."""
+    return _load(path, _one(opts, "--run")), _baseline(opts), _regressions(opts["--regression"])
+
+
+def _verify(failed, baseline, regressions, opts):
     mappings = _mappings(opts["--map"])
-    failed = _load(path, _one(opts, "--run"))
-    regressions, baseline = _regressions(opts["--regression"]), _baseline(opts)
     _warn_unknown_sources(failed, mappings)  # after every file loaded: one error line, no warning
     return verify(failed, mappings, regressions, baseline)
 
@@ -249,27 +362,33 @@ def cmd_verify(args):
     path, opts = _options(args, _VERIFY_OPTIONS)
     if not opts["--map"]:
         raise _Usage("--map requires at least one SOURCE=TARGET pair")
-    result = _verify(path, opts)
+    result = _verify(*_inputs(path, opts), opts)
     sys.stdout.write(format_verify(redact(result)))
     return 0 if result["passed"] else 1
 
 
 def cmd_report(args):
-    path, opts = _options(args, dict(_VERIFY_OPTIONS, **{"--out": "a PATH"}))
+    path, opts = _options(args, dict(_VERIFY_OPTIONS, **{"--out": "a PATH", "--format": "a value"}))
     out = _one(opts, "--out")
     if out is None:
         raise _Usage("report requires --out PATH")
-    baseline = _one(opts, "--baseline")
-    _output(out, path, baseline, *opts["--regression"])
+    fmt = _one(opts, "--format")
+    if fmt is not None and fmt not in FORMATS:
+        raise _Usage(f"--format must be one of: {', '.join(FORMATS)}")
+    if opts["--regression"] and not opts["--map"]:
+        raise _Usage("--regression needs --map SOURCE=TARGET: regression runs check a mapping")
+    baseline_path = _one(opts, "--baseline")
+    _output(out, path, baseline_path, *opts["--regression"])
+    failed, baseline, regressions = _inputs(path, opts)
     payload = {
         "trace_path": path,
-        "baseline_path": baseline or "",
-        "diagnosis": diagnose(_load(path, _one(opts, "--run")), _baseline(opts)),
+        "baseline_path": baseline_path or "",
+        "diagnosis": diagnose(failed, baseline),
         "mapping": [{"source": s, "target": t} for s, t in _mappings(opts["--map"])],
-        "verify": _verify(path, opts) if opts["--map"] else None,
+        "verify": _verify(failed, baseline, regressions, opts) if opts["--map"] else None,
         "ai": None,
     }
-    _write(out, lambda: write_report(payload, out))
+    _write(out, lambda: write_report(payload, out, fmt))
     print(f"Report written to {out}")
     return 0
 
@@ -307,7 +426,7 @@ def cmd_demo(args):
     heading("3. Proposed repair (INFERRED, highest-ranked candidate)")
     print(f"Map {best['source']} -> {best['target']} ({best['reason']}, score {best['score']})")
 
-    regressions = load_regressions(regression_path)
+    regressions = load_document(regression_path)
     result = verify(failed, mappings, regressions, baseline)
     heading(f"4. Simulate the repair on the failed run and {len(regressions)} regression runs")
     sys.stdout.write(format_verify(redact(result)))
@@ -333,14 +452,61 @@ def cmd_demo(args):
     else:
         print("\nThe desktop app needs the gui extra: pip install "
               '"plumbdoctor[gui] @ git+https://github.com/plumbnote/plumbdoctor"')
+    print("Next: 'plumbdoctor examples' for n8n, Airflow and tool-call samples, "
+          "or 'plumbdoctor diagnose YOUR-RUN.json'.")
     return 0 if result["passed"] else 1
+
+
+def cmd_examples(args):
+    """List the bundled sample traces with a command to try on each."""
+    _options(args, {}, trace=False)
+    names = sorted(n for n in os.listdir(EXAMPLES) if n.endswith(".json"))
+    print("Bundled sample traces (synthetic data, nothing leaves this machine):\n")
+    width = max(map(len, names))
+    for name in names:
+        runs = load_document(os.path.join(EXAMPLES, name))
+        label = FORMAT_LABELS.get(runs[0].get("source"), "PlumbDoctor steps")
+        count = f"{len(runs)} runs" if len(runs) > 1 else "1 run"
+        print(f"  {name:<{width}}  {label}, {count}")
+    print(f"\nFolder: {EXAMPLES}\n\nTry:")
+    for name in names:
+        if name.endswith("-failed.json"):
+            print(f'  plumbdoctor diagnose "{os.path.join(EXAMPLES, name)}"')
+    print("  plumbdoctor demo   (the n8n run end to end: diagnose, repair, verify, report)")
+    return 0
+
+
+def cmd_guide(args):
+    """guide [TOUR]: the same step-by-step tours as the desktop app's ? key."""
+    from .guide import TOURS, overview, tour_text
+    if not args:
+        sys.stdout.write(overview())
+        return 0
+    if len(args) != 1 or args[0] not in TOURS:
+        raise _Usage(f"unknown tour: {' '.join(args)} (tours: {', '.join(TOURS)})")
+    sys.stdout.write(tour_text(args[0]))
+    return 0
+
+
+def cmd_mcp(args):
+    from .mcp import command
+    return command(args)
+
+
+def cmd_skill(args):
+    from .mcp import skill
+    return skill(args)
 
 
 COMMANDS = {
     "demo": cmd_demo,
+    "examples": cmd_examples,
     "import": cmd_import,
     "timeline": cmd_timeline,
     "diagnose": cmd_diagnose,
     "verify": cmd_verify,
     "report": cmd_report,
+    "guide": cmd_guide,
+    "mcp": cmd_mcp,
+    "skill": cmd_skill,
 }

@@ -47,7 +47,7 @@ def test_empty_regression_run_is_refused_too(tmp_path, capsys):
 def test_subcommand_help_exits_0(capsys, args):
     assert main(args) == 0
     out = capsys.readouterr().out
-    assert out.startswith("usage:") and "exit codes" in out and "2    could not do it" in out
+    assert out.startswith("usage:") and "exit codes" in out and "2    usage or input error" in out
 
 
 # PD-18, PD-19, PD-38: errors name the real problem.
@@ -57,7 +57,7 @@ def test_cli_error_messages(tmp_path, capsys):
     assert main(["diagnose", str(tmp_path)]) == 2
     assert "is a folder" in capsys.readouterr().err
     assert main(["report", "demo/fixture.json", "--out", str(tmp_path / "r.pdf")]) == 2
-    assert ".json, .md or .html" in capsys.readouterr().err
+    assert ".json, .md, .html or .xml" in capsys.readouterr().err
     assert not (tmp_path / "r.pdf").exists()
     assert main(["diagnose", "demo/fixture.json", "--run", "1", "--run", "2"]) == 2
     assert "given more than once" in capsys.readouterr().err
@@ -101,7 +101,7 @@ def test_unchecked_regressions_do_not_verify_a_repair_and_say_so():
     result = verify(failed, [("contact_email", "email")], [unchecked])
     assert not result["passed"] and result["regressions"][0]["checked"] is False
     assert "Repair not verified (simulated); 1 regression run(s) not checked" in format_verify(result)
-    assert "1 regression run(s) not checked" in _verify_lines(result)[0][1]
+    assert _verify_lines(result)[0][1] == "Result: Not verified (simulation; 1 regression run(s) not checked)"
     # and the CLI exits 1, never 0, for it
     import tempfile
 
@@ -169,6 +169,15 @@ def test_chat_plain_text_tool_errors(result):
     data = {"messages": [{"role": "assistant", "tool_calls": [
         {"id": "1", "function": {"name": "f", "arguments": "{}"}}]}, result]}
     assert convert(data)["steps"][0]["status"] == "failed"
+
+
+def test_chat_is_error_content_blocks_keep_their_text():
+    data = {"messages": [{"role": "assistant", "tool_calls": [
+        {"id": "1", "function": {"name": "f", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "1", "is_error": True,
+         "content": [{"type": "text", "text": "quota exceeded"}]}]}
+    step = convert(data)["steps"][0]
+    assert step["status"] == "failed" and step["error"] == "quota exceeded"
 
 
 def test_chat_ordinary_text_result_is_not_an_error():

@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-authors = [{ name = "Plumbnote" }]
+authors = [{ name = "Nikolas Stepan / Plumbnote" }]
 keywords = ["workflow-automation", "debugging", "data-contracts", "n8n", "airflow", "agents", "trace", "qt"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -29,9 +29,7 @@ classifiers = [
 ]
 dependencies = [
     # Shared PLUMBNOTE_HOME / providers.json / settings.json / key-storage contract.
-    # NOTE: github.com/plumbnote/plumbnote-common does not exist yet (founder decision);
-    # until it does, install a local checkout first: pip install -e ../plumbnote-common
-    "plumbnote-common @ git+https://github.com/plumbnote/plumbnote-common",
+    "plumbnote-common>=0.2.1,<0.3",
 ]
 
 [project.urls]
@@ -40,9 +38,9 @@ Issues = "https://github.com/plumbnote/plumbdoctor/issues"
 Changelog = "https://github.com/plumbnote/plumbdoctor/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-gui = ["PySide6-Essentials>=6.7"]
+gui = ["PySide6-Essentials>=6.7", "plumbnote-common[qt]>=0.2.1,<0.3"]  # shared design system
 ai = ["keyring>=24"]
-dev = ["pytest>=8", "pytest-qt>=4.4", "pyinstaller>=6"]
+dev = ["pytest>=8", "pytest-qt>=4.4", "pyinstaller>=6", "markdown>=3.5"]
 
 [project.scripts]
 plumbdoctor = "plumbdoctor.cli:main"
@@ -57,7 +55,7 @@ version = { attr = "plumbdoctor.__version__" }
 include = ["plumbdoctor*"]
 
 [tool.setuptools.package-data]
-plumbdoctor = ["examples/*.json"]
+plumbdoctor = ["examples/*.json", "skill/SKILL.md", "reference/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

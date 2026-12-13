@@ -1,283 +1,127 @@
-"""Theme tokens and Qt style sheets for PlumbDoctor."""
+"""PlumbDoctor's theme: the shared Plumbnote design system with PlumbDoctor's accent.
+
+Tokens, the stylesheet, fonts and icons come from ``plumbnote_common`` so every Plumb app looks
+the same. This module binds them to PlumbDoctor (its emerald accent) and adds the few rules for
+widgets only PlumbDoctor has: the execution timeline and the findings list.
+"""
+
+from __future__ import annotations
+
+from plumbnote_common import design
+from plumbnote_common import qt as pn
+from plumbnote_common.design import Palette
+from PySide6.QtWidgets import QAbstractButton, QWidget
 
 SETTINGS_ORG = "Plumbnote"
 SETTINGS_APP = "PlumbDoctor"
 THEME_KEY = "theme"
+APP_ID = "plumbdoctor"
+THEMES = ("dark", "light", "system")
 
-ACCENT = "#79ccf3"
+# Emerald, the colour of PlumbDoctor's tile in PlumbCenter. The founder can change it here.
+# plumbnote-common still lists PlumbDoctor with the brand sky, so it is passed as an override.
+ACCENTS = {"dark": "#34d399", "light": "#047857"}
+ACCENT = ACCENTS["dark"]
 
-THEMES = {
-    "dark": {
-        "bg": "#1a1d23",
-        "bg_elevated": "#23272f",
-        "bg_sidebar": "#15181e",
-        "fg": "#e8eaed",
-        "fg_muted": "#9aa0a8",
-        "border": "#333842",
-        "accent": ACCENT,
-        "accent_fg": "#0d1117",
-        "broken_bg": "#5c1a1a",
-        "broken_fg": "#ffb4b4",
-        "broken_border": "#c62828",
-        "pass_bg": "#1b3d2a",
-        "pass_fg": "#7dcea0",
-        "fail_bg": "#4a1515",
-        "fail_fg": "#f28b82",
-        "warn_fg": "#f6c177",
-        "scroll": "#2a2f38",
-    },
-    "light": {
-        "bg": "#f5f6f8",
-        "bg_elevated": "#ffffff",
-        "bg_sidebar": "#ebedf0",
-        "fg": "#1a1d23",
-        "fg_muted": "#5f6368",
-        "border": "#d0d4d9",
-        # #79ccf3 is 1.65:1 on this background; this one is about 5:1 (WCAG 1.4.11).
-        "accent": "#0b6fa4",
-        "accent_fg": "#ffffff",
-        "broken_bg": "#ffebee",
-        "broken_fg": "#b71c1c",
-        "broken_border": "#e53935",
-        "pass_bg": "#e8f5e9",
-        "pass_fg": "#2e7d32",
-        "fail_bg": "#ffebee",
-        "fail_fg": "#c62828",
-        "warn_fg": "#8a5a00",
-        "scroll": "#e0e3e7",
-    },
-}
+
+def normalize_theme(name) -> str:
+    """A stored preference: "dark", "light" or "system"; anything else is "dark"."""
+    value = str(name or "").strip().lower()
+    return value if value in THEMES else "dark"
 
 
 def system_theme() -> str:
-    """Resolve the OS color scheme to dark or light. Defaults to dark."""
-    try:
-        from PySide6.QtGui import QGuiApplication, Qt
-
-        app = QGuiApplication.instance()
-        if app is not None:
-            scheme = app.styleHints().colorScheme()
-            if scheme == Qt.ColorScheme.Light:
-                return "light"
-            if scheme == Qt.ColorScheme.Dark:
-                return "dark"
-    except Exception:
-        pass
-    return "dark"
+    """The OS colour scheme as "dark" or "light"; dark when the OS does not say."""
+    return pn.resolve_theme("system")
 
 
 def concrete_theme(name: str | None, fallback: str = "dark") -> str:
-    """Map a shared preference to a stylesheet name."""
-    if name in ("dark", "light"):
-        return name
-    if name == "system":
-        return system_theme()
-    if fallback in ("dark", "light"):
-        return fallback
-    return "dark"
+    """Map a preference ("dark", "light" or "system") to the theme to draw."""
+    if name in ("dark", "light", "system"):
+        return pn.resolve_theme(name)
+    return fallback if fallback in ("dark", "light") else "dark"
+
+
+def get_tokens(theme_name: str = "dark") -> Palette:
+    """The palette for a theme preference ("system" follows the OS)."""
+    resolved = concrete_theme(normalize_theme(theme_name))
+    return design.palette(resolved, APP_ID, accent=ACCENTS[resolved])
+
+
+def _app_rules(t: Palette) -> str:
+    """Rules for PlumbDoctor's own widgets, from the same tokens."""
+    r = design.RADIUS
+    return f"""
+QPushButton[navItem="true"]:checked {{ background-color: {t.accent_soft}; color: {t.text_primary}; }}
+/* The shared sheet's primary rule outranks :focus, so a focused primary button shows no ring. */
+QPushButton:focus {{ border-color: {t.accent}; }}
+QPushButton[variant="primary"]:focus {{ border: 1px solid {t.text_primary}; }}
+QFrame#timeline-row, QFrame#broken-step {{
+    background-color: transparent; border: 1px solid transparent; border-radius: {r["md"]}px;
+}}
+QFrame#timeline-row:hover {{ background-color: {t.bg_surface_hover}; }}
+QFrame#timeline-row[selected="true"] {{ background-color: {t.accent_soft}; }}
+QFrame#broken-step {{ background-color: {t.danger_soft}; border-color: {t.danger}; }}
+QFrame#timeline-row:focus, QFrame#broken-step:focus {{ border-color: {t.accent}; }}
+QLabel#step-number, QLabel#step-duration {{ color: {t.text_muted}; font-size: {design.TYPE["small"]}px; }}
+QLabel#step-name {{ font-weight: 600; }}
+QLabel#missing-field {{ color: {t.danger}; font-size: {design.TYPE["small"]}px; }}
+QLabel#inspector-step-name {{ font-size: {design.TYPE["subhead"]}px; font-weight: 600; }}
+QLabel#finding-confirmed, QLabel#finding-inferred {{
+    color: {t.text_primary}; border-radius: {r["md"]}px; padding: 6px 10px;
+}}
+QLabel#finding-confirmed {{ background-color: {t.success_soft}; }}
+QLabel#finding-inferred {{ background-color: {t.warning_soft}; }}
+QLabel#finding-none {{ color: {t.text_secondary}; }}
+QLabel#inspector-heading {{ font-weight: 600; padding-top: 4px; }}
+QLabel#guide-title {{ font-size: {design.TYPE["subhead"]}px; font-weight: 600; }}
+QPlainTextEdit[mono="true"] {{
+    font-family: "{design.FONT_MONO}"; font-size: {design.TYPE["small"]}px; background-color: {t.bg_code};
+}}
+"""
 
 
 def build_stylesheet(theme_name: str = "dark") -> str:
-    """Return a single QSS string for the given theme name."""
-    name = theme_name if theme_name in THEMES else "dark"
-    t = THEMES[name]
+    """The application QSS for a theme preference: the shared sheet plus PlumbDoctor's rules."""
+    t = get_tokens(theme_name)
+    return pn.build_stylesheet(t) + _app_rules(t)
 
-    return f"""
-QWidget {{
-    background-color: {t["bg"]};
-    color: {t["fg"]};
-    font-family: "Segoe UI", sans-serif;
-    font-size: 13px;
-}}
 
-QMainWindow {{
-    background-color: {t["bg"]};
-}}
+def apply(app, theme_name: str) -> Palette:
+    """Load the bundled fonts once and style the whole application; returns the palette used."""
+    pn.load_fonts()
+    t = get_tokens(theme_name)
+    sheet = build_stylesheet(theme_name)
+    if app.styleSheet() != sheet:  # re-setting the same sheet re-polishes every widget for nothing
+        # shortcut: _qpalette is private to plumbnote-common; apply_theme() takes no accent override yet.
+        app.setPalette(pn._qpalette(t))
+        app.setStyleSheet(sheet)
+    return t
 
-QFrame#sidebar {{
-    background-color: {t["bg_sidebar"]};
-    border-right: 1px solid {t["border"]};
-}}
 
-/* Without this the generic QWidget rule paints a page-coloured box behind "AI: off". */
-QFrame#sidebar QLabel {{
-    background-color: transparent;
-}}
+def set_icon(button: QAbstractButton, name: str, color: str) -> None:
+    """Give a button a bundled Lucide icon; ``retint`` recolours it when the theme changes."""
+    button.setProperty("pnIcon", name)
+    button.setIcon(pn.icon(name, color))
 
-QPushButton {{
-    background-color: {t["bg_elevated"]};
-    color: {t["fg"]};
-    border: 1px solid {t["border"]};
-    border-radius: 6px;
-    padding: 8px 14px;
-}}
 
-QPushButton:hover {{
-    border-color: {t["accent"]};
-}}
+def retint(root: QWidget, t: Palette) -> None:
+    """Recolour every icon set with ``set_icon`` under ``root``, and the shared components."""
+    from plumbnote_common.qt.widgets import EmptyState, Spinner
 
-/* A visible focus ring for keyboard users. */
-QPushButton:focus,
-QComboBox:focus,
-QLineEdit:focus,
-QPlainTextEdit:focus,
-QTableWidget:focus,
-QCheckBox:focus,
-QFrame#timeline-row:focus,
-QFrame#broken-step:focus {{
-    border: 2px solid {t["accent"]};
-}}
+    for button in root.findChildren(QAbstractButton):
+        name = button.property("pnIcon")
+        if name:
+            active = button.property("navItem") and button.isChecked()
+            primary = button.property("variant") == "primary"
+            color = t.text_on_accent if primary else t.accent if active else t.text_muted
+            button.setIcon(pn.icon(name, color))
+    for widget in root.findChildren(EmptyState) + root.findChildren(Spinner):
+        widget.set_icon_color(t.text_muted)
 
-QCheckBox::indicator {{
-    width: 14px;
-    height: 14px;
-    border: 1px solid {t["fg_muted"]};
-    border-radius: 3px;
-    background-color: {t["bg_elevated"]};
-}}
 
-QCheckBox::indicator:checked {{
-    background-color: {t["accent"]};
-    border-color: {t["accent"]};
-}}
-
-QPushButton:checked,
-QPushButton#nav-trace:checked,
-QPushButton#nav-evidence:checked,
-QPushButton#nav-repair:checked {{
-    background-color: {t["accent"]};
-    color: {t["accent_fg"]};
-    border-color: {t["accent"]};
-}}
-
-QComboBox,
-QLineEdit,
-QPlainTextEdit,
-QTextEdit {{
-    background-color: {t["bg_elevated"]};
-    color: {t["fg"]};
-    border: 1px solid {t["border"]};
-    border-radius: 4px;
-    padding: 4px 8px;
-}}
-
-QScrollArea {{
-    border: 1px solid {t["border"]};
-    background-color: {t["bg_elevated"]};
-}}
-
-QScrollBar:vertical {{
-    background: {t["scroll"]};
-    width: 10px;
-    margin: 0;
-}}
-
-QScrollBar::handle:vertical {{
-    background: {t["border"]};
-    border-radius: 4px;
-    min-height: 24px;
-}}
-
-QCheckBox {{
-    spacing: 8px;
-}}
-
-QLabel#section-title {{
-    color: {t["fg_muted"]};
-    font-weight: 600;
-    font-size: 11px;
-    text-transform: uppercase;
-}}
-
-QWidget#broken-step,
-QFrame#broken-step {{
-    background-color: {t["broken_bg"]};
-    color: {t["broken_fg"]};
-    border: 1px solid {t["broken_border"]};
-    border-radius: 6px;
-    padding: 8px;
-}}
-
-QWidget#broken-step QLabel,
-QFrame#broken-step QLabel {{
-    background: transparent;
-    color: {t["broken_fg"]};
-    border: none;
-    padding: 0;
-    font-weight: 600;
-}}
-
-QLabel#repair-badge {{
-    font-weight: 700;
-    padding: 6px 12px;
-    border-radius: 6px;
-    border: 1px solid {t["border"]};
-}}
-
-QLabel#repair-badge[status="pass"] {{
-    background-color: {t["pass_bg"]};
-    color: {t["pass_fg"]};
-    border-color: {t["pass_fg"]};
-}}
-
-QLabel#repair-badge[status="fail"] {{
-    background-color: {t["fail_bg"]};
-    color: {t["fail_fg"]};
-    border-color: {t["fail_fg"]};
-}}
-
-QWidget#timeline-row,
-QFrame#timeline-row {{
-    border-bottom: 1px solid {t["border"]};
-    padding: 6px 8px;
-}}
-
-QWidget#timeline-row QLabel#step-name,
-QFrame#timeline-row QLabel#step-name {{
-    font-weight: 600;
-}}
-
-QLabel#step-number,
-QLabel#step-status,
-QLabel#step-duration,
-QLabel#repair-notes {{
-    color: {t["fg_muted"]};
-}}
-
-QLabel#step-status[status="ok"],
-QLabel#finding-confirmed {{
-    color: {t["pass_fg"]};
-}}
-
-QLabel#step-status[status="failed"] {{
-    color: {t["fail_fg"]};
-    font-weight: 700;
-}}
-
-QLabel#finding-inferred {{
-    color: {t["warn_fg"]};
-}}
-
-QLabel#inspector-step-name {{
-    font-weight: 700;
-    font-size: 14px;
-}}
-
-QTableWidget {{
-    background-color: {t["bg_elevated"]};
-    color: {t["fg"]};
-    gridline-color: {t["border"]};
-    border: 1px solid {t["border"]};
-    border-radius: 4px;
-    selection-background-color: {t["accent"]};
-    selection-color: {t["accent_fg"]};
-}}
-
-QHeaderView::section {{
-    background-color: {t["bg_sidebar"]};
-    color: {t["fg_muted"]};
-    border: 1px solid {t["border"]};
-    padding: 6px 8px;
-    font-weight: 600;
-}}
-""".strip()
+def restyle(widget: QWidget) -> None:
+    """Re-apply the stylesheet after a dynamic property changed."""
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)

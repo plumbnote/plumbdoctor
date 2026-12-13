@@ -1,0 +1,63 @@
+name: Action
+
+# Runs this repository's GitHub Action (action.yml) on the bundled n8n example, so a change
+# to the Action is tested before it is released. It installs PlumbDoctor from this checkout
+# (package: .); users get it from PyPI.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  broken-run:
+    name: broken run (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write  # the results comment; read-only on forks, where the Action only warns
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: doctor
+        uses: ./
+        with:
+          trace: plumbdoctor/examples/n8n-crm-sync-failed.json
+          baseline: plumbdoctor/examples/n8n-crm-sync-ok.json
+          package: .
+          fail-on-broken: 'false'
+          comment: ${{ matrix.os == 'ubuntu-latest' && 'auto' || 'false' }}
+          artifact-name: plumbdoctor-report-${{ matrix.os }}
+      - name: Check the outputs and reports
+        shell: bash
+        run: |
+          test "${{ steps.doctor.outputs.broken }}" = true
+          test "${{ steps.doctor.outputs.exit-code }}" = 1
+          for file in report.md report.html junit.xml report.json; do test -s "plumbdoctor-report/$file"; done
+          grep -q '<testcase' plumbdoctor-report/junit.xml
+          grep -q 'Add Mailchimp subscriber' plumbdoctor-report/report.md
+
+  healthy-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: doctor
+        uses: ./
+        with:
+          trace: plumbdoctor/examples/n8n-crm-sync-ok.json
+          package: .
+          upload: 'false'
+          comment: 'false'
+      - run: test "${{ steps.doctor.outputs.broken }}" = false

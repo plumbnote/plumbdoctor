@@ -85,6 +85,16 @@ def test_export_after_simulate_has_the_verification(window, tmp_path):
     assert json.loads(out.read_text(encoding="utf-8"))["verify"]["passed"] is True
 
 
+# The badge says what the CLI says: nothing failed, but a run could not be checked.
+def test_badge_says_not_verified_for_unchecked_regression_runs(window):
+    window.load_file(str(DEMO_FIXTURE))
+    window.repair_page._regressions = [
+        {"contract": "inferred", "steps": [{"name": "s", "inputs": {"contact_email": "a@b"}}]}]
+    result = window.repair_page.replay()
+    assert result["passed"] is False and result["regressions"][0]["checked"] is False
+    assert window.repair_page.findChild(QLabel, "repair-badge").text() == "Not verified"
+
+
 # PD-22: a visible control and a palette entry for regression runs.
 def test_regression_runs_have_a_visible_chooser(window):
     assert window.repair_page.findChild(QPushButton, "choose-regressions") is not None
@@ -157,8 +167,10 @@ def test_ask_ai_runs_on_a_worker_thread(window, qt_app, monkeypatch):
     page.findChild(QPushButton, "ask-ai").click()
     assert page.is_waiting_for_ai()  # returned at once: the UI thread is free
     assert "Waiting for openai" in page.findChild(QLabel, "ai-output").text()
+    assert page._spinner.is_spinning()  # the loading state
     release.set()
     wait_until(qt_app, lambda: not page.is_waiting_for_ai())
+    assert not page._spinner.is_spinning()
     assert seen["thread"] is not threading.main_thread()
     assert seen["request"] is REQUEST  # exactly what the user confirmed
     assert "Map it." in page.findChild(QLabel, "ai-output").text()
@@ -177,6 +189,7 @@ def test_stop_waiting_drops_the_answer(window, qt_app, monkeypatch):
     qt_app.processEvents()
     assert "Stopped waiting" in page.findChild(QLabel, "ai-output").text()
     assert page.findChild(QPushButton, "ask-ai").isEnabled()
+    assert not page._spinner.is_spinning()
 
 
 def test_ask_ai_shows_the_real_reason(window, qt_app, monkeypatch):
@@ -226,7 +239,7 @@ def test_gui_entry_point_without_pyside6_explains(tmp_path):
             "sys.exit(main([]))\n")
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
                             text=True, timeout=60)
-    assert result.returncode == 2
+    assert result.returncode == 3  # a missing dependency
     assert "plumbdoctor[gui]" in result.stderr and "Traceback" not in result.stderr
 
 

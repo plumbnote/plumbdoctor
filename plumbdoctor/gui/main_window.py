@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt
+import html
+import queue
+import time
+
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -23,16 +27,22 @@ from PySide6.QtWidgets import (
 
 from plumbdoctor.gui.command_palette import CommandEntry, CommandPaletteDialog
 from plumbdoctor.gui.evidence_page import EvidencePage
+from plumbdoctor.gui.guide_dialog import GuideDialog
 from plumbdoctor.gui.repair_page import RepairPage
 from plumbdoctor.gui.sync_watcher import PlumbnoteSyncWatcher
+from plumbdoctor.gui import theme
 from plumbdoctor.gui.theme import (
     SETTINGS_APP,
     SETTINGS_ORG,
     THEME_KEY,
-    build_stylesheet,
     concrete_theme,
+    normalize_theme,
+    set_icon,
 )
 from plumbdoctor.gui.trace_page import TracePage
+from plumbdoctor import updater
+from plumbnote_common import design
+from plumbnote_common import qt as pn
 from plumbdoctor.providers import (
     default_settings_path,
     format_provider_status,
@@ -40,8 +50,15 @@ from plumbdoctor.providers import (
 )
 
 
+UPDATE_CHECK_KEY = "updates/check"
+UPDATE_LAST_KEY = "updates/last_check"
+UPDATE_INTERVAL_SECONDS = 24 * 60 * 60
+
+
 class MainWindow(QMainWindow):
     """Primary window: sidebar plus stacked Trace / Evidence / Repair pages."""
+
+    update_found = Signal(object)  # {"version", "url"} or None, emitted on the UI thread
 
     def __init__(
         self,
@@ -50,27 +67,28 @@ class MainWindow(QMainWindow):
         providers_path: str | Path | None = None,
         settings_path: str | Path | None = None,
     ) -> None:
+        settings = settings or QSettings(SETTINGS_ORG, SETTINGS_APP)
+        settings_path = Path(settings_path) if settings_path is not None else default_settings_path()
+        shared = load_theme_preference(settings_path)
+        preference = shared if shared is not None else normalize_theme(settings.value(THEME_KEY, "dark"))
+        resolved = concrete_theme(preference)
+        # Style the application before this window exists: every widget is then polished once.
+        palette = theme.apply(QApplication.instance(), resolved)
+
         super().__init__(parent)
         self.setWindowTitle("PlumbDoctor")
         self.resize(1100, 720)
 
-        self._settings = settings or QSettings(SETTINGS_ORG, SETTINGS_APP)
-        self._settings_path = (
-            Path(settings_path)
-            if settings_path is not None
-            else default_settings_path()
-        )
+        self._settings = settings
+        self._settings_path = settings_path
         self._providers_path = (
             Path(providers_path)
             if providers_path is not None
             else self._settings_path.parent / "providers.json"
         )
-        stored = self._settings.value(THEME_KEY, "dark")
-        if stored not in ("dark", "light"):
-            stored = "dark"
-        shared = load_theme_preference(self._settings_path)
-        self._theme_preference = shared if shared is not None else stored
-        self._theme = concrete_theme(self._theme_preference, fallback=stored)
+        self._theme_preference = preference
+        self._theme = resolved
+        self._palette = palette
 
         self._raw_envelope: dict | None = None
         self._redacted_envelope: dict | None = None
@@ -86,38 +104,43 @@ class MainWindow(QMainWindow):
 
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setMinimumWidth(160)
+        sidebar.setMinimumWidth(180)
         sidebar.setMaximumWidth(320)
         side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(12, 16, 12, 16)
-        side_layout.setSpacing(8)
+        side_layout.setContentsMargins(12, 16, 12, 12)
+        side_layout.setSpacing(2)
+
+        brand = QLabel("PlumbDoctor")
+        brand.setObjectName("brandTitle")
+        brand_sub = QLabel("Find the first broken handoff")
+        brand_sub.setObjectName("brandSubtitle")
+        side_layout.addWidget(brand)
+        side_layout.addWidget(brand_sub)
+        side_layout.addSpacing(16)
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
 
-        self._btn_trace = QPushButton("Trace")
-        self._btn_trace.setObjectName("nav-trace")
-        self._btn_trace.setCheckable(True)
-        self._btn_trace.setChecked(True)
-
-        self._btn_evidence = QPushButton("Evidence")
-        self._btn_evidence.setObjectName("nav-evidence")
-        self._btn_evidence.setCheckable(True)
-
-        self._btn_repair = QPushButton("Repair")
-        self._btn_repair.setObjectName("nav-repair")
-        self._btn_repair.setCheckable(True)
-
-        for idx, btn in enumerate(
-            (self._btn_trace, self._btn_evidence, self._btn_repair)
+        self._nav_buttons = []
+        for idx, (title, icon) in enumerate(
+            (("Trace", "activity"), ("Evidence", "search"), ("Repair", "list-checks"))
         ):
+            btn = QPushButton(title)
+            btn.setObjectName(f"nav-{title.lower()}")
+            btn.setProperty("navItem", True)
+            btn.setCheckable(True)
+            set_icon(btn, icon, self._palette.text_muted)
+            btn.clicked.connect(lambda _=False, idx=idx: self.show_page(idx))
             self._nav_group.addButton(btn, idx)
             side_layout.addWidget(btn)
+            self._nav_buttons.append(btn)
+        self._nav_buttons[0].setChecked(True)
 
         side_layout.addStretch()
 
         self._provider_label = QLabel("AI: off")
         self._provider_label.setObjectName("provider-status")
+        self._provider_label.setProperty("role", "muted")
         self._provider_label.setWordWrap(True)
         self._provider_label.setToolTip(
             "Optional AI provider, read from ~/.plumbnote/providers.json. "
@@ -125,11 +148,42 @@ class MainWindow(QMainWindow):
         )
         side_layout.addWidget(self._provider_label)
 
-        self._theme_toggle = QPushButton()
-        self._theme_toggle.setObjectName("theme-toggle")
-        self._update_theme_toggle_label()
-        self._theme_toggle.clicked.connect(self._toggle_theme)
-        side_layout.addWidget(self._theme_toggle)
+        self._update_label = QLabel()
+        self._update_label.setObjectName("update-available")
+        self._update_label.setWordWrap(True)
+        self._update_label.setOpenExternalLinks(True)
+        self._update_label.setProperty("role", "muted")
+        self._update_label.hide()
+        side_layout.addWidget(self._update_label)
+        self.update_found.connect(self._show_update)
+        # The check thread only puts its answer here; this window's timer picks it up. A thread that
+        # emitted into the window itself could crash the process if the window was already gone.
+        self._update_queue: queue.SimpleQueue = queue.SimpleQueue()
+        self._update_timer = QTimer(self)
+        self._update_timer.setInterval(100)
+        self._update_timer.timeout.connect(self._poll_update)
+
+        side_layout.addSpacing(8)
+        segmented = QFrame()
+        segmented.setObjectName("theme-switch")
+        segmented.setProperty("segmented", True)
+        segmented.setToolTip("Theme: Dark, Light, or follow the system")
+        seg_layout = QHBoxLayout(segmented)
+        seg_layout.setContentsMargins(2, 2, 2, 2)
+        seg_layout.setSpacing(2)
+        self._theme_buttons: dict[str, QPushButton] = {}
+        for name, icon in (("dark", "moon"), ("light", "sun"), ("system", "monitor")):
+            button = QPushButton()
+            button.setObjectName(f"theme-{name}")
+            button.setProperty("segment", True)
+            button.setToolTip(f"{name.capitalize()} theme" if name != "system" else "Follow the system theme")
+            button.setAccessibleName(f"{name.capitalize()} theme")
+            set_icon(button, icon, self._palette.text_muted)
+            button.clicked.connect(lambda _=False, name=name: self.set_theme(name))
+            seg_layout.addWidget(button, 1)
+            self._theme_buttons[name] = button
+        side_layout.addWidget(segmented)
+        self._sync_theme_buttons()
 
         self._stack = QStackedWidget()
         self.trace_page = TracePage(self)
@@ -143,14 +197,14 @@ class MainWindow(QMainWindow):
         self.main_splitter.setChildrenCollapsible(False)
         self.main_splitter.addWidget(sidebar)
         self.main_splitter.addWidget(self._stack)
+        self.main_splitter.setStretchFactor(1, 1)
+        self.main_splitter.setSizes([design.SIDEBAR_WIDTH, 1000])
         root.addWidget(self.main_splitter, 1)
-
-        self._btn_trace.clicked.connect(lambda: self.show_page(0))
-        self._btn_evidence.clicked.connect(lambda: self.show_page(1))
-        self._btn_repair.clicked.connect(lambda: self.show_page(2))
 
         self.trace_page.trace_changed.connect(self._on_trace_changed)
         self.trace_page.example_requested.connect(self.load_example)
+        self.evidence_page.open_trace_requested.connect(lambda: self.show_page(0))
+        self.repair_page.open_trace_requested.connect(lambda: self.show_page(0))
         self.evidence_page.baseline_changed.connect(self._on_baseline_changed)
         self.evidence_page.candidate_selected.connect(
             self.repair_page.set_selected_mapping
@@ -159,11 +213,18 @@ class MainWindow(QMainWindow):
             self.repair_page.set_ai_result
         )
 
-        self._palette_action = QAction("Command Palette", self)
+        self._palette_action = QAction("Command palette", self)
         self._palette_action.setObjectName("command-palette-action")
         self._palette_action.setShortcut(QKeySequence("Ctrl+K"))
         self._palette_action.triggered.connect(self.open_command_palette)
         self.addAction(self._palette_action)
+
+        self._guide_action = QAction("Guide", self)
+        self._guide_action.setObjectName("guide-action")
+        self._guide_action.setShortcuts([QKeySequence("?"), QKeySequence("F1")])
+        self._guide_action.triggered.connect(lambda: self.open_guide())
+        self.addAction(self._guide_action)
+        self.guide: GuideDialog | None = None
 
         self._watcher = PlumbnoteSyncWatcher(
             self._providers_path,
@@ -173,7 +234,8 @@ class MainWindow(QMainWindow):
         self._watcher.providersUpdated.connect(self._on_providers_updated)
         self._watcher.themeUpdated.connect(self._on_shared_theme)
         self._watcher.refresh_now()
-        self._apply_stylesheet()
+        self._apply_stylesheet()  # recolours the icons; the stylesheet itself is already in place
+        pn.watch_system_theme(QApplication.instance(), self._on_system_scheme)
         self._geometry_restored = False
         self._restore_geometry()
 
@@ -228,23 +290,32 @@ class MainWindow(QMainWindow):
             baseline=_baseline_raw,
         )
 
-    def _update_theme_toggle_label(self) -> None:
-        if self._theme == "dark":
-            self._theme_toggle.setText("Light mode")
-        else:
-            self._theme_toggle.setText("Dark mode")
+    def _sync_theme_buttons(self) -> None:
+        for name, button in self._theme_buttons.items():
+            button.setProperty("selected", name == self._theme_preference)
+            theme.restyle(button)
+
+    def set_theme(self, preference: str) -> None:
+        """Use "dark", "light" or "system" (follow the OS) and remember it."""
+        self._theme_preference = normalize_theme(preference)
+        self._theme = concrete_theme(self._theme_preference)
+        self._settings.setValue(THEME_KEY, self._theme_preference)
+        self._apply_stylesheet()
+        self._sync_theme_buttons()
 
     def _toggle_theme(self) -> None:
-        self._theme = "light" if self._theme == "dark" else "dark"
-        self._theme_preference = self._theme
-        self._settings.setValue(THEME_KEY, self._theme)
-        self._apply_stylesheet()
-        self._update_theme_toggle_label()
+        self.set_theme("light" if self._theme == "dark" else "dark")
+
+    def _on_system_scheme(self) -> None:
+        if self._theme_preference == "system":
+            self.set_theme("system")
 
     def _apply_stylesheet(self) -> None:
         app = QApplication.instance()
         if app is not None:
-            app.setStyleSheet(build_stylesheet(self._theme))
+            self._palette = theme.apply(app, self._theme)
+        theme.retint(self, self._palette)
+        self._render_update_label()
 
     def current_theme(self) -> str:
         return self._theme
@@ -254,8 +325,11 @@ class MainWindow(QMainWindow):
 
     def show_page(self, index: int) -> None:
         self._stack.setCurrentIndex(index)
-        button = (self._btn_trace, self._btn_evidence, self._btn_repair)[index]
-        button.setChecked(True)
+        self._nav_buttons[index].setChecked(True)
+        for i, button in enumerate(self._nav_buttons):
+            button.setProperty("active", i == index)
+            theme.restyle(button)
+        theme.retint(self, self._palette)
 
     def load_file(self, path: str) -> None:
         """Load a trace file into the Trace page."""
@@ -281,16 +355,21 @@ class MainWindow(QMainWindow):
 
     def command_entries(self) -> list[CommandEntry]:
         return [
+            CommandEntry("help.guide", "Open the guide", "Help", "?", lambda: self.open_guide()),
+            CommandEntry("updates.toggle", "Turn the update check on or off", "Help", "",
+                         self._toggle_update_check),
             CommandEntry("nav.trace", "Go to Trace", "Navigate", "", lambda: self.show_page(0)),
             CommandEntry("nav.evidence", "Go to Evidence", "Navigate", "", lambda: self.show_page(1)),
             CommandEntry("nav.repair", "Go to Repair", "Navigate", "", lambda: self.show_page(2)),
             CommandEntry(
                 "theme.toggle",
-                "Toggle dark or light theme",
+                "Switch between dark and light theme",
                 "View",
                 "",
                 self._toggle_theme,
             ),
+            CommandEntry("theme.system", "Follow the system theme", "View", "",
+                         lambda: self.set_theme("system")),
             CommandEntry("trace.open", "Open trace", "Trace", "", self.trace_page._open_file_dialog),
             CommandEntry("trace.example", "Open bundled example", "Trace", "", self.load_example),
             CommandEntry("trace.secrets", "Toggle show secrets", "Trace", "", self._toggle_secrets),
@@ -308,28 +387,76 @@ class MainWindow(QMainWindow):
                 "",
                 self.repair_page.choose_regressions,
             ),
-            CommandEntry(
-                "report.json",
-                "Export JSON report",
-                "Report",
-                "",
-                self.repair_page._export_json_dialog,
-            ),
-            CommandEntry(
-                "report.markdown",
-                "Export Markdown report",
-                "Report",
-                "",
-                self.repair_page._export_markdown_dialog,
-            ),
-            CommandEntry(
-                "report.html",
-                "Export HTML report",
-                "Report",
-                "",
-                self.repair_page._export_html_dialog,
-            ),
+        ] + [
+            CommandEntry(f"report.{fmt.lower()}", f"Export {fmt} report", "Report", "",
+                         lambda fmt=fmt: self.repair_page.export_dialog(fmt))
+            for fmt in ("JSON", "Markdown", "HTML", "JUnit")
         ]
+
+    def update_check_enabled(self) -> bool:
+        """The "Check for updates" setting (on by default) and PLUMBDOCTOR_NO_UPDATE_CHECK."""
+        if updater.disabled_by_env():
+            return False
+        return str(self._settings.value(UPDATE_CHECK_KEY, "true")).lower() == "true"
+
+    def set_update_check(self, enabled: bool) -> None:
+        self._settings.setValue(UPDATE_CHECK_KEY, "true" if enabled else "false")
+        if not enabled:
+            self._update_label.hide()
+
+    def _toggle_update_check(self) -> None:
+        self.set_update_check(str(self._settings.value(UPDATE_CHECK_KEY, "true")).lower() != "true")
+
+    def start_update_check(self, fetch=updater.fetch_latest, now=None) -> bool:
+        """At most once a day, ask GitHub for a newer release on a background thread.
+
+        Never blocks: the answer arrives later through update_found. Returns whether it started.
+        """
+        now = time.time() if now is None else now
+        try:
+            last = float(self._settings.value(UPDATE_LAST_KEY, 0) or 0)
+        except (TypeError, ValueError):
+            last = 0.0
+        if not self.update_check_enabled() or 0 <= now - last < UPDATE_INTERVAL_SECONDS:
+            return False
+        self._settings.setValue(UPDATE_LAST_KEY, now)
+        updater.check_in_background(self._update_queue.put, fetch=fetch)
+        self._update_timer.start()
+        return True
+
+    def _poll_update(self) -> None:
+        try:
+            found = self._update_queue.get_nowait()
+        except queue.Empty:
+            return
+        self._update_timer.stop()
+        self.update_found.emit(found)
+
+    def _show_update(self, found) -> None:
+        if not found or not self.update_check_enabled():
+            return
+        self._update_found = found
+        self._render_update_label()
+        self._update_label.setToolTip("Opens the release page in your browser. Nothing is downloaded.")
+        self._update_label.show()
+
+    def _render_update_label(self) -> None:
+        found = getattr(self, "_update_found", None)
+        if not found:
+            return
+        accent = self._palette.accent  # the default link blue is unreadable on the dark sidebar
+        url, version = html.escape(found["url"], quote=True), html.escape(found["version"])
+        self._update_label.setText(
+            f'<a style="color:{accent}" href="{url}">PlumbDoctor {version} is available</a>')
+
+    def open_guide(self, tour: str = "start") -> GuideDialog:
+        """Show the guide (the ? key) on the given tour."""
+        if self.guide is None:
+            self.guide = GuideDialog(self)
+        self.guide.start(tour)
+        self.guide.show()
+        self.guide.raise_()
+        return self.guide
 
     def create_command_palette(self) -> CommandPaletteDialog:
         return CommandPaletteDialog(self.command_entries(), self)
@@ -342,11 +469,7 @@ class MainWindow(QMainWindow):
         self._provider_label.setText("AI: off" if status == "Not configured" else status)
 
     def _on_shared_theme(self, preference: str) -> None:
-        self._theme_preference = preference
-        self._theme = concrete_theme(preference, fallback=self._theme)
-        self._settings.setValue(THEME_KEY, self._theme)
-        self._apply_stylesheet()
-        self._update_theme_toggle_label()
+        self.set_theme(preference)
 
     def _settings_int(self, key: str) -> int | None:
         value = self._settings.value(key)

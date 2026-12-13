@@ -1,0 +1,16 @@
+{
+  "name": "plumbnote-plumbdoctor",
+  "description": "PlumbDoctor for Claude Code: the MCP server and skill that find why an automation run broke.",
+  "owner": {
+    "name": "Nikolas Stepan / Plumbnote",
+    "url": "https://github.com/plumbnote"
+  },
+  "plugins": [
+    {
+      "name": "plumbdoctor",
+      "source": "./plugins/plumbdoctor",
+      "description": "Find the first broken handoff in a failed automation run and check a mapping fix. Local and read-only.",
+      "category": "development"
+    }
+  ]
+}

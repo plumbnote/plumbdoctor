@@ -7,16 +7,10 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
+from plumbnote_common.qt import load_fonts
 
 from plumbdoctor.gui.main_window import MainWindow
-from plumbdoctor.gui.theme import (
-    SETTINGS_APP,
-    SETTINGS_ORG,
-    THEME_KEY,
-    build_stylesheet,
-    concrete_theme,
-)
-from plumbdoctor.providers import default_settings_path, load_theme_preference
+from plumbdoctor.gui.theme import SETTINGS_APP, SETTINGS_ORG
 
 
 def trace_argument(argv: list[str]) -> str | None:
@@ -52,18 +46,11 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(argv)
     app.setOrganizationName(SETTINGS_ORG)
     app.setApplicationName(SETTINGS_APP)
+    load_fonts()  # bundled Inter + JetBrains Mono (OFL): every OS renders the same type, no font scan
 
-    from PySide6.QtCore import QSettings
-
-    settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
-    fallback = settings.value(THEME_KEY, "dark")
-    if fallback not in ("dark", "light"):
-        fallback = "dark"
-    theme = concrete_theme(load_theme_preference(default_settings_path()), fallback=fallback)
-    app.setStyleSheet(build_stylesheet(theme))
-
-    window = MainWindow(settings=settings)
+    window = MainWindow()  # it reads the theme and styles the app before building its widgets
     window.show()
+    window.start_update_check()  # background thread, at most once a day; never blocks startup
     # app.arguments(): Qt has already removed its own options such as -platform.
     arguments = app.arguments()
     problems = unusable_arguments(arguments)
