@@ -181,7 +181,7 @@ def test_docs_site_builds_with_working_internal_links(tmp_path):
         for target in re.findall(r'(?:href|src)="([^"#]+)', text):
             if not re.match(r"^[a-z]+:", target):
                 assert (html_file.parent / target).exists(), f"{html_file.name}: {target}"
-        assert "stepan4002" not in text
+        assert "stepan" + "4002" not in text  # split so the old name is not written out
     assert "2026-12-13-plumbdoctor-1-2-0.html" in (out / "blog" / "index.html").read_text(encoding="utf-8")
 
 
