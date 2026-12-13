@@ -9,5 +9,7 @@ Use this list before tagging a release. Push the work on a feature branch. Never
 - [ ] Merge the PR, then tag `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`
 - [ ] Release workflow attached `plumbdoctor-windows-x64.zip`, the wheel, the sdist and `SHA256SUMS.txt`
 - [ ] Unzip the Windows asset on a clean machine and run `plumbdoctor-gui.exe`
-- [ ] One-line installers work from `main` (`irm .../install.ps1 | iex`, `curl .../install.sh | sh`)
+- [ ] The installers default to the new tag (`REF` in `install.sh`, `$Ref` in `install.ps1`, the README pipx lines), and the one-line installers work (`irm .../install.ps1 | iex`, `curl .../install.sh | sh`)
+- [ ] "Publish to PyPI" ran after the release and https://pypi.org/project/plumbdoctor/ shows the version
+- [ ] Download the `plumbdoctor-msix` artifact and submit it in Partner Center (`docs/MICROSOFT_STORE.md`)
 - [ ] Repository Settings → Social preview shows `docs/social-preview.png`

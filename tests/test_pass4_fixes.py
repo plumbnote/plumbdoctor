@@ -32,6 +32,23 @@ def test_out_with_a_name_the_os_rejects_is_a_usage_error():
         cli._write("rep?.json", write)
 
 
+def test_out_permission_denied_is_a_runtime_error(tmp_path, capsys, monkeypatch):
+    def denied(path, *args, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    monkeypatch.setattr("plumbdoctor.report.open", denied, raising=False)
+    assert cli.main(["report", str(FIXTURE), "--out", str(tmp_path / "r.md")]) == 3
+    assert "cannot write" in capsys.readouterr().err
+
+
+def test_out_that_is_a_folder_is_a_usage_error(tmp_path):
+    def write():
+        raise PermissionError(errno.EACCES, "Permission denied", str(tmp_path))
+
+    with pytest.raises(cli._Usage):
+        cli._write(str(tmp_path), write)
+
+
 def test_report_regression_without_map_is_a_usage_error(tmp_path, capsys):
     code = cli.main(["report", str(FIXTURE), "--out", str(tmp_path / "r.md"),
                      "--regression", str(FIXTURE)])

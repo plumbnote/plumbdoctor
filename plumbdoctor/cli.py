@@ -142,7 +142,12 @@ def _write(out, write):
     """Run write(); a failure names the output file, not an input."""
     try:
         write()
-    except (FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError) as e:
+    except PermissionError as e:
+        if os.path.isdir(out):  # Windows reports a folder as --out as access denied
+            raise _Usage(f"cannot write {out}: it is a folder") from None
+        # Access denied is the environment (permissions, a locked file), not the command line.
+        raise _RuntimeFailure(f"cannot write {out}: {e.strerror}") from None
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError) as e:
         # The --out path itself is wrong: the user can fix it.
         reason = "the folder does not exist" if isinstance(e, FileNotFoundError) else e.strerror
         raise _Usage(f"cannot write {out}: {reason}") from None

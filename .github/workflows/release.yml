@@ -62,6 +62,24 @@ jobs:
           if-no-files-found: error
           path: release/*
 
+      # Unsigned MSIX for Microsoft Store submission (the Store signs it); not a release asset,
+      # because an unsigned MSIX cannot be installed. See docs/MICROSOFT_STORE.md.
+      - name: Package the MSIX for the Microsoft Store
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          pip install pillow
+          python packaging/make_msix.py --out msix/plumbdoctor.msix
+
+      - name: Upload the MSIX
+        uses: actions/upload-artifact@v7
+        with:
+          name: plumbdoctor-msix
+          if-no-files-found: error
+          path: msix/plumbdoctor.msix
+
   publish:
     needs: build-windows
     if: startsWith(github.ref, 'refs/tags/v')

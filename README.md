@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.
 Or with pipx:
 
 ```sh
-pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/main.tar.gz"
+pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.2.0.tar.gz"
 ```
 
 ## First run
@@ -108,8 +108,8 @@ runs** before you touch production.
 > latest release is **[v1.1.0](https://github.com/plumbnote/plumbdoctor/releases/tag/v1.1.0)**.
 > It does **not** have: `plumbdoctor demo`, `timeline`, `report`, `--run`, the n8n / Airflow /
 > tool-call importers, **Open example**, CONFIRMED / INFERRED labels or repair notes. The
-> Windows zip on the Releases page is v1.1.0. The install commands above install `main`.
-> Items marked *(1.2.0)* below are in `main` only.
+> Windows zip on the Releases page is v1.1.0. The install commands above install the
+> `v1.2.0` tag, which works once 1.2.0 is released. Items marked *(1.2.0)* below are in `main` only.
 
 [First run](#first-run) · [Install](#install) · [What it reads](#what-it-reads-importers-120) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
 
@@ -185,9 +185,8 @@ The installers use **pipx** if you have it, then **uv**, then a private virtual 
 They need Python 3.11+, never ask for admin rights or `sudo`, and never run a downloaded binary.
 On Windows they also add a **PlumbDoctor** Start Menu shortcut.
 
-By default the installers install the `main` branch (unreleased 1.2.0, as described here). Pin
-the latest release with `PLUMBDOCTOR_REF=v1.1.0` (or `-Ref v1.1.0` when you run the `.ps1` file
-directly); v1.1.0 lacks the features marked *(1.2.0)*.
+By default the installers install the `v1.2.0` release, as described here. Pick another branch
+or tag with `PLUMBDOCTOR_REF=main` (or `-Ref main` when you run the `.ps1` file directly).
 Read either script before piping it to a shell if you prefer. They are short.
 
 <details>
@@ -196,8 +195,8 @@ Read either script before piping it to a shell if you prefer. They are short.
 **With pipx or uv directly:**
 
 ```sh
-pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/main.tar.gz"
-uv tool install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/main.tar.gz"
+pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.2.0.tar.gz"
+uv tool install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.2.0.tar.gz"
 ```
 
 **Windows app, no Python needed:** download `plumbdoctor-windows-x64.zip` from the
@@ -326,7 +325,8 @@ In PlumbDoctor:
   export is never reported as healthy) or a `duration_ms` that is not a finite number; also an
   `--out` in a folder that does not exist or a name the OS refuses, and `report --regression`
   without `--map`.
-- `3`: writing a report failed for a reason other than the path (for example a full disk),
+- `3`: writing a report failed for a reason other than the path (permission denied, a locked
+  file or a full disk),
   the output pipe closed, an unexpected internal error, or `plumbdoctor-gui` without the `gui`
   extra (PySide6 missing) or unable to start.
 - `130`: interrupted with Ctrl-C.

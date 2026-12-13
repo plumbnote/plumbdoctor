@@ -1,9 +1,21 @@
 # Changelog
 
-## 1.2.0 (unreleased: not tagged or published; the latest release is v1.1.0)
+## [1.2.0] - Unreleased
+
+Not tagged or published yet; the latest release is v1.1.0. In short:
+
+- Use PlumbDoctor from Claude, Cursor, VS Code and terminal agents: `plumbdoctor mcp` (local MCP server) and a bundled Claude skill.
+- Imports n8n executions, Airflow task lists and tool-call transcripts; findings are labelled CONFIRMED or INFERRED.
+- Exit codes follow the table shared by every Plumb app; errors are one line that says what to do next.
+- `plumbdoctor demo` and `plumbdoctor examples` show a real diagnosis with no setup.
+- The one-line installers install the `v1.2.0` release by default (was `main`); `PLUMBDOCTOR_REF` / `-Ref` still picks another branch or tag.
+- Releases also build an unsigned MSIX package for Microsoft Store submission, and publish to PyPI from the release tag.
+- Requires Python 3.11 or newer (3.11 to 3.13 are tested).
+
+Details below.
 
 Upgrade notes (breaking)
-- Exit codes now follow the table shared by all Plumb apps (README, "Exit codes"): 0 success, 1 a problem found, 2 usage or input error, 3 runtime error, 130 interrupted. An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `3` (was `1`), `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified, and an unexpected internal error exits `3` with one `error:` line (was a traceback and exit `1`). A failed report write that is not caused by the path (a full disk) exits `3` (was `2`). Ctrl-C exits `130`. Error lines start with `plumbdoctor: error:` (was `error:`).
+- Exit codes now follow the table shared by all Plumb apps (README, "Exit codes"): 0 success, 1 a problem found, 2 usage or input error, 3 runtime error, 130 interrupted. An empty trace exits `2` (was `3`), `plumbdoctor-gui` without the `gui` extra exits `3` (was `1`), `verify` or `demo` exits `1` (was `0`) when a regression run could not be checked, because that repair is not verified, and an unexpected internal error exits `3` with one `error:` line (was a traceback and exit `1`). A failed report write that is not caused by the path (permission denied, a full disk) exits `3` (was `2`). Ctrl-C exits `130`. Error lines start with `plumbdoctor: error:` (was `error:`).
 
 Fixed (simplify pass)
 - `verify` no longer says "Repair verified" when the failed run has no missing input for the mapping to fill (an Airflow export, say): it says "not verified" and exits `1`.
@@ -65,7 +77,7 @@ Fixed
 
 - Fixed: `plumbdoctor-gui TRACE` with an unreadable or malformed trace crashed at startup; it now opens and shows a warning.
 
-## 1.1.0
+## [1.1.0]
 
 - Live reload when PlumbCenter updates `~/.plumbnote/providers.json`.
 - Theme sync from `~/.plumbnote/settings.json` (`dark`, `light`, or `system`).
@@ -95,3 +107,6 @@ Fixed
 ## 0.1.0
 
 - Command-line trace import with redaction, diagnosis, and repair verification.
+
+[1.2.0]: https://github.com/plumbnote/plumbdoctor/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/plumbnote/plumbdoctor/releases/tag/v1.1.0
