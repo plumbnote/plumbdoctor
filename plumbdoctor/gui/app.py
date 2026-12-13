@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 from plumbnote_common.qt import load_fonts
 
@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     window = MainWindow()  # it reads the theme and styles the app before building its widgets
     window.show()
     window.start_update_check()  # background thread, at most once a day; never blocks startup
+    QTimer.singleShot(0, window.open_guide_on_first_run)  # once per machine, after the first paint
     # app.arguments(): Qt has already removed its own options such as -platform.
     arguments = app.arguments()
     problems = unusable_arguments(arguments)
