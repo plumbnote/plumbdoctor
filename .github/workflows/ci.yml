@@ -50,10 +50,6 @@ jobs:
             sleep 15
           done
           exit 1
-      # TODO: pin "plumbnote-common[qt]==0.2.0" from PyPI once 0.2.0 is published; until then it
-      # comes from the design-system branch on GitHub.
-      - name: Install plumbnote-common (design system)
-        run: python -m pip install "plumbnote-common[qt] @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
       - run: pip install -e ".[gui,dev]" ruff
       - run: ruff check .
       - run: python -m pytest -q
@@ -79,14 +75,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      # TODO: remove this step and both FIND_LINKS lines once plumbnote-common 0.2.0 is on PyPI.
-      # The installers make their own venv, so they find the unreleased design system through find-links.
-      - name: Build plumbnote-common wheel (design system)
-        shell: bash
-        run: |
-          python -m pip wheel --no-deps -w "$RUNNER_TEMP/wheels" "plumbnote-common @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
-          echo "PIP_FIND_LINKS=$RUNNER_TEMP/wheels" >> "$GITHUB_ENV"
-          echo "UV_FIND_LINKS=$RUNNER_TEMP/wheels" >> "$GITHUB_ENV"
       - name: Install with install.sh
         if: runner.os != 'Windows'
         env:
