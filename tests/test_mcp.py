@@ -36,7 +36,7 @@ def test_stdio_round_trip():
         _call(4, "show_timeline", {"trace": os.path.join(EXAMPLES, "missing.json")}),
         "{not json",
         _rpc(5, "ping"),
-        _rpc(6, "resources/list"),
+        _rpc(6, "completion/complete"),
     ]
     proc = subprocess.run([sys.executable, "-m", "plumbdoctor", "mcp"], input="\n".join(lines) + "\n",
                           capture_output=True, text=True, timeout=60)
@@ -47,11 +47,12 @@ def test_stdio_round_trip():
 
     init = by_id[1]["result"]
     assert init["protocolVersion"] == "2025-03-26"
-    assert init["capabilities"] == {"tools": {}}
+    assert init["capabilities"] == {"tools": {}, "resources": {}, "prompts": {}}
+    assert "diagnose_run" in init["instructions"]
     assert init["serverInfo"]["name"] == "plumbdoctor"
 
     tools = {t["name"]: t for t in by_id[2]["result"]["tools"]}
-    assert set(tools) == {"diagnose_run", "show_timeline", "list_examples", "verify_mapping"}
+    assert set(tools) == {"diagnose_run", "show_timeline", "list_examples", "verify_mapping", "get_reference"}
     for tool in tools.values():
         assert tool["description"]
         assert tool["inputSchema"]["additionalProperties"] is False

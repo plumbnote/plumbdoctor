@@ -48,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
 
     window = MainWindow()  # it reads the theme and applies the stylesheet
     window.show()
+    window.start_update_check()  # background thread, at most once a day; never blocks startup
     # app.arguments(): Qt has already removed its own options such as -platform.
     arguments = app.arguments()
     problems = unusable_arguments(arguments)

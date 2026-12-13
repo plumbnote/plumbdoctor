@@ -1,7 +1,9 @@
 """Use PlumbDoctor from AI clients: a stdio MCP server, client setup and the packaged Claude skill.
 
 The server is newline-delimited JSON-RPC 2.0 on stdin/stdout, standard library only. Every tool
-reads local trace files and writes nothing; no AI provider is ever called.
+reads local trace files and writes nothing; no AI provider is ever called. Beside the tools it
+serves resources (the guide, the agent workflow, the trace JSON Schema and the bundled examples),
+prompts for the common jobs, and get_reference for clients that only support tools.
 """
 
 import json
@@ -13,6 +15,7 @@ import tempfile
 from . import __version__
 from .cli import EXAMPLES, _classify, _load, _mappings, _Usage
 from .diagnose import diagnose, format_diagnosis, format_timeline
+from .guide import full_text
 from .importers import FORMAT_LABELS
 from .repair import format_verify, verify, verify_verdict
 from .trace import load_document, redact
@@ -20,6 +23,16 @@ from .trace import load_document, redact
 APP = "plumbdoctor"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")  # the first is the default
 SKILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skill", "SKILL.md")
+TRACE_SCHEMA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reference", "trace.schema.json")
+INSTRUCTIONS = (
+    "PlumbDoctor finds the first broken handoff in a failed automation run (n8n execution, Airflow "
+    "task list, agent tool-call transcript or PlumbDoctor steps) and checks a field-mapping fix on "
+    "recorded runs. Typical flow: diagnose_run (with a baseline run that worked, if there is one), "
+    "take the top INFERRED candidate, verify_mapping with any older runs, then report the verdict "
+    "and which findings are CONFIRMED vs INFERRED. No file yet? list_examples. Trace format and "
+    "workflow: the plumbdoctor:// resources, or get_reference if resources are unavailable. "
+    "Everything is local and read-only; nothing is re-run or sent anywhere."
+)
 
 _TRACE = {"type": "string", "description": "Path of the trace file (PlumbDoctor steps, n8n execution, "
                                            "Airflow task list or tool-call transcript)."}
@@ -58,7 +71,20 @@ TOOLS = [
                                       "description": "Mappings as \"SOURCE=TARGET\", e.g. [\"contact_email=email\"]."},
                             regressions={"type": "array", "items": {"type": "string"},
                                          "description": "Optional paths of older runs to re-check."})},
+    {"name": "get_reference",
+     "description": "Read PlumbDoctor reference material as text: the step-by-step guide, the agent workflow, "
+                    "the trace JSON Schema, or a bundled example trace (pass its file name from list_examples). "
+                    "Same content as the plumbdoctor:// resources, for clients that only support tools.",
+     "inputSchema": _schema(["topic"],
+                            topic={"type": "string", "enum": ["guide", "workflow", "trace-schema", "example"],
+                                   "description": "What to read."},
+                            example={"type": "string",
+                                     "description": "With topic example: a file name such as "
+                                                    "n8n-crm-sync-failed.json."})},
 ]
+for _tool in TOOLS:  # every tool only reads local files
+    _tool["annotations"] = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+                            "openWorldHint": False}
 _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 _KINDS = {"string": str, "integer": int, "array": list}
 
@@ -140,8 +166,130 @@ def tool_verify_mapping(args):
     return f"Verdict: {verify_verdict(result)}\n" + "\n".join(lines + [format_verify(redact(result))])
 
 
+# --- reference: resources, get_reference and prompts ----------------------------------------------
+
+def _example_names():
+    return sorted(n for n in os.listdir(EXAMPLES) if n.endswith(".json"))
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+# topic -> (uri, title, mimeType, reader)
+REFERENCES = {
+    "guide": ("plumbdoctor://docs/guide", "PlumbDoctor guide: step-by-step tours", "text/markdown",
+              full_text),
+    "workflow": ("plumbdoctor://docs/workflow", "How an agent should use PlumbDoctor", "text/markdown",
+                 lambda: _read(SKILL)),
+    "trace-schema": ("plumbdoctor://schema/trace", "PlumbDoctor trace JSON Schema", "application/schema+json",
+                     lambda: _read(TRACE_SCHEMA)),
+}
+_EXAMPLE_URI = "plumbdoctor://examples/"
+
+
+def reference(topic, example=None):
+    """(mimeType, text) of one reference topic. Raises _Usage for an unknown example."""
+    if topic != "example":
+        _uri, _title, mime, reader = REFERENCES[topic]
+        return mime, reader()
+    if example not in _example_names():  # also refuses paths: only bundled names are served
+        raise _Usage(f"no example named {example!r}: use a file name from list_examples "
+                     f"({', '.join(_example_names())})" if example else
+                     "pass example: a file name from list_examples")
+    return "application/json", _read(os.path.join(EXAMPLES, example))
+
+
+def tool_get_reference(args):
+    return reference(args["topic"], args.get("example"))[1]
+
+
+def list_resources():
+    resources = [{"uri": uri, "name": topic, "title": title, "mimeType": mime}
+                 for topic, (uri, title, mime, _reader) in REFERENCES.items()]
+    resources += [{"uri": _EXAMPLE_URI + name, "name": name, "title": f"Example trace {name}",
+                   "mimeType": "application/json"} for name in _example_names()]
+    return resources
+
+
+def read_resource(uri):
+    """The resources/read result for uri, or None when no such resource exists."""
+    for topic, (known, *_rest) in REFERENCES.items():
+        if uri == known:
+            mime, text = reference(topic)
+            return {"contents": [{"uri": uri, "mimeType": mime, "text": text}]}
+    if isinstance(uri, str) and uri.startswith(_EXAMPLE_URI):
+        name = uri[len(_EXAMPLE_URI):]
+        if name in _example_names():
+            mime, text = reference("example", name)
+            return {"contents": [{"uri": uri, "mimeType": mime, "text": text}]}
+    return None
+
+
+# name -> (title, description, [(argument, description, required)], body(arguments))
+PROMPTS = {
+    "diagnose_failed_run": (
+        "Diagnose a failed run",
+        "Find the first broken handoff in a failed run and check the most likely fix.",
+        [("trace", "Path of the failed run's export", True),
+         ("baseline", "Optional path of a run that worked", False)],
+        lambda a: (
+            f"Diagnose the failed automation run in {a['trace']}"
+            + (f", using {a['baseline']} as the baseline run that worked" if a.get("baseline") else "")
+            + ".\n1. Call diagnose_run" + (" with the baseline" if a.get("baseline") else "")
+            + ". Tell me the first broken step and the missing input, separating CONFIRMED findings "
+              "from INFERRED ones.\n2. Take the highest-ranked candidate and call verify_mapping with it.\n"
+              "3. Recommend the mapping only if the verdict is verified, and say that it is a simulation on "
+              "recorded inputs, not a re-run. Do not change or re-run my workflow.")),
+    "check_a_fix": (
+        "Check a mapping fix",
+        "Simulate a SOURCE=TARGET mapping on the failed run and older runs before changing the workflow.",
+        [("trace", "Path of the failed run's export", True),
+         ("mapping", "The mapping as SOURCE=TARGET, e.g. contact_email=email", True),
+         ("regressions", "Optional path of a file with older runs to re-check", False)],
+        lambda a: (
+            f"Check whether mapping {a['mapping']} repairs the failed run in {a['trace']}"
+            + (f" without breaking the older runs in {a['regressions']}" if a.get("regressions") else "")
+            + ".\nCall verify_mapping and report the verdict line, which runs pass or fail, and anything "
+              "not checked. If it is not verified, call diagnose_run and suggest the next candidate.")),
+    "try_an_example": (
+        "Try PlumbDoctor on an example",
+        "Walk through a bundled failed n8n run: no file of your own needed.",
+        [],
+        lambda a: (
+            "Show me how PlumbDoctor works on a bundled example.\n1. Call list_examples and pick the n8n "
+            "run marked failed, with the n8n ok run as the baseline.\n2. Call show_timeline, then diagnose_run "
+            "with the baseline.\n3. Call verify_mapping with the top candidate and the n8n regressions file.\n"
+            "4. Explain each result in plain language.")),
+}
+
+
+def list_prompts():
+    return [{"name": name, "title": title, "description": description,
+             "arguments": [{"name": arg, "description": text, "required": required}
+                           for arg, text, required in args]}
+            for name, (title, description, args, _body) in PROMPTS.items()]
+
+
+def get_prompt(ident, params):
+    name = params.get("name")
+    if name not in PROMPTS:
+        return _error(ident, -32602, f"Unknown prompt: {name!r}")
+    title, description, args, body = PROMPTS[name]
+    given = params.get("arguments") or {}
+    if not isinstance(given, dict) or not all(isinstance(v, str) for v in given.values()):
+        return _error(ident, -32602, "arguments must be an object of strings")
+    missing = [arg for arg, _text, required in args if required and not given.get(arg)]
+    if missing:
+        return _error(ident, -32602, f"missing required argument(s): {', '.join(missing)}")
+    return _ok(ident, {"description": description,
+                       "messages": [{"role": "user", "content": {"type": "text", "text": body(given)}}]})
+
+
 HANDLERS = {"diagnose_run": tool_diagnose_run, "show_timeline": tool_show_timeline,
-            "list_examples": tool_list_examples, "verify_mapping": tool_verify_mapping}
+            "list_examples": tool_list_examples, "verify_mapping": tool_verify_mapping,
+            "get_reference": tool_get_reference}
 
 
 def call_tool(name, arguments):
@@ -172,7 +320,9 @@ def handle(message):
     if method == "initialize":
         wanted = params.get("protocolVersion")
         return _ok(ident, {"protocolVersion": wanted if wanted in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
-                           "capabilities": {"tools": {}}, "serverInfo": {"name": APP, "version": __version__}})
+                           "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+                           "serverInfo": {"name": APP, "title": "PlumbDoctor", "version": __version__},
+                           "instructions": INSTRUCTIONS})
     if method == "ping":
         return _ok(ident, {})
     if method == "tools/list":
@@ -182,6 +332,21 @@ def handle(message):
         if name not in HANDLERS:
             return _error(ident, -32602, f"Unknown tool: {name!r}")
         return _ok(ident, call_tool(name, params.get("arguments") or {}))
+    if method == "resources/list":
+        return _ok(ident, {"resources": list_resources()})
+    if method == "resources/templates/list":
+        return _ok(ident, {"resourceTemplates": [{
+            "uriTemplate": _EXAMPLE_URI + "{name}", "name": "example", "title": "Bundled example trace",
+            "mimeType": "application/json"}]})
+    if method == "resources/read":
+        result = read_resource(params.get("uri"))
+        if result is None:
+            return _error(ident, -32002, f"Resource not found: {params.get('uri')!r}")
+        return _ok(ident, result)
+    if method == "prompts/list":
+        return _ok(ident, {"prompts": list_prompts()})
+    if method == "prompts/get":
+        return get_prompt(ident, params)
     return _error(ident, -32601, f"Method not found: {method}")
 
 

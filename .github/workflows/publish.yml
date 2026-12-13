@@ -84,3 +84,46 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  mcp-registry:
+    # Lists the new version in the official MCP Registry (io.github.plumbnote/plumbdoctor), after
+    # the PyPI upload: the registry checks that the PyPI package exists and that its README holds
+    # the "mcp-name: io.github.plumbnote/plumbdoctor" marker. GitHub OIDC proves the plumbnote
+    # namespace, so no token is stored.
+    name: Publish to the MCP Registry
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.SHA }}
+      - name: Check server.json names this version
+        run: |
+          version="${TAG#v}"
+          python3 - "$version" <<'PY'
+          import json, sys
+          data = json.load(open("server.json"))
+          versions = {data["version"], *(p["version"] for p in data["packages"])}
+          if versions != {sys.argv[1]}:
+              sys.exit(f"server.json versions {sorted(versions)} do not match the tag {sys.argv[1]}")
+          PY
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher --help > /dev/null
+      - name: Log in with GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+      - name: Publish server.json
+        run: |
+          # PyPI can take a minute to serve a new upload: retry before giving up.
+          for attempt in 1 2 3 4 5; do
+            ./mcp-publisher publish && exit 0
+            sleep 30
+          done
+          exit 1

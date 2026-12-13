@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "name": "Fetch order", "required": ["order_id"],
+      "inputs": { "order_id": "ord_1042" }, "status": "ok", "duration_ms": 180 },
+    { "name": "Look up customer", "required": ["customer_id"],
+      "inputs": { "customer_id": "cus_77", "order_total": 129.5 }, "status": "ok", "duration_ms": 95 },
+    { "name": "Create invoice", "required": ["customer_id", "amount", "currency"],
+      "inputs": { "customer_id": "cus_77", "order_total": 129.5, "currency": "EUR" },
+      "aliases": { "amount": "order_total" },
+      "status": "failed", "error": "422 Unprocessable Entity: amount is required", "duration_ms": 61 }
+  ]
+}

@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+Added
+- Reports in **JUnit XML** (one test case per diagnosis finding, typed CONFIRMED or INFERRED; plus one for the repair in `report`). `diagnose` takes `--format text|json|markdown|html|junit` and `--out PATH`; `report` takes `--format` and maps `.xml` to JUnit. The desktop app exports JUnit too.
+- `plumbdoctor guide [TOUR]` and, in the desktop app, **?** or F1: guided tours of the Trace, Evidence and Repair screens with the same steps.
+- MCP server: resources (`plumbdoctor://docs/guide`, `plumbdoctor://docs/workflow`, `plumbdoctor://schema/trace`, `plumbdoctor://examples/{name}`), prompts (`diagnose_failed_run`, `check_a_fix`, `try_an_example`), `instructions` in the initialize reply, tool annotations, and a `get_reference` tool for tools-only clients. The trace JSON Schema ships as `plumbdoctor/reference/trace.schema.json`.
+- Desktop app: an update check against GitHub Releases, at most once a day on a background thread, that shows a link to a newer release. Off with `PLUMBDOCTOR_NO_UPDATE_CHECK=1` or from the command palette. The CLI never checks.
+- `server.json` for the MCP Registry (`io.github.plumbnote/plumbdoctor`), published by `publish.yml` after the PyPI upload.
+- A Claude Code plugin and marketplace (`plugins/plumbdoctor`, `.claude-plugin/marketplace.json`).
+- A GitHub Action (`action.yml`) that runs `diagnose`, writes all four reports, fills the job summary and can comment on the pull request.
+- Docs (`docs/QUICKSTART.md`, `CONNECT_YOUR_AGENT.md`, `TROUBLESHOOTING.md`, `DIAGNOSE.md`, `REPAIR.md`, `REPORTS_AND_CI.md`, `GITHUB_ACTION.md`, `PRIVACY.md`, `BENCHMARK.md`), a docs website with a blog (`pages.yml`), runnable `examples/`, `SUPPORT.md`, `ROADMAP.md` and `.github/CODEOWNERS`.
+
+Changed
+- The README FAQ moved to `docs/TROUBLESHOOTING.md`.
+
 ## [1.2.0] - Unreleased
 
 Not tagged or published yet; the latest release is v1.1.0. In short:

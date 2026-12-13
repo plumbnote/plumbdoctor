@@ -20,6 +20,8 @@ datas = [
     # `plumbdoctor demo` and the app's "Open example" read these next to the package.
     (os.path.join(ROOT, "plumbdoctor", "examples"), os.path.join("plumbdoctor", "examples")),
     (os.path.join(ROOT, "plumbdoctor", "skill"), os.path.join("plumbdoctor", "skill")),
+    # The MCP server serves the trace JSON Schema from here.
+    (os.path.join(ROOT, "plumbdoctor", "reference"), os.path.join("plumbdoctor", "reference")),
 ]
 
 # The release app must read keys from the OS keyring (the README's documented

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt
+import html
+import queue
+import time
+
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -23,16 +27,19 @@ from PySide6.QtWidgets import (
 
 from plumbdoctor.gui.command_palette import CommandEntry, CommandPaletteDialog
 from plumbdoctor.gui.evidence_page import EvidencePage
+from plumbdoctor.gui.guide_dialog import GuideDialog
 from plumbdoctor.gui.repair_page import RepairPage
 from plumbdoctor.gui.sync_watcher import PlumbnoteSyncWatcher
 from plumbdoctor.gui.theme import (
     SETTINGS_APP,
     SETTINGS_ORG,
     THEME_KEY,
+    THEMES,
     build_stylesheet,
     concrete_theme,
 )
 from plumbdoctor.gui.trace_page import TracePage
+from plumbdoctor import updater
 from plumbdoctor.providers import (
     default_settings_path,
     format_provider_status,
@@ -40,8 +47,15 @@ from plumbdoctor.providers import (
 )
 
 
+UPDATE_CHECK_KEY = "updates/check"
+UPDATE_LAST_KEY = "updates/last_check"
+UPDATE_INTERVAL_SECONDS = 24 * 60 * 60
+
+
 class MainWindow(QMainWindow):
     """Primary window: sidebar plus stacked Trace / Evidence / Repair pages."""
+
+    update_found = Signal(object)  # {"version", "url"} or None, emitted on the UI thread
 
     def __init__(
         self,
@@ -117,6 +131,20 @@ class MainWindow(QMainWindow):
         )
         side_layout.addWidget(self._provider_label)
 
+        self._update_label = QLabel()
+        self._update_label.setObjectName("update-available")
+        self._update_label.setWordWrap(True)
+        self._update_label.setOpenExternalLinks(True)
+        self._update_label.hide()
+        side_layout.addWidget(self._update_label)
+        self.update_found.connect(self._show_update)
+        # The check thread only puts its answer here; this window's timer picks it up. A thread that
+        # emitted into the window itself could crash the process if the window was already gone.
+        self._update_queue: queue.SimpleQueue = queue.SimpleQueue()
+        self._update_timer = QTimer(self)
+        self._update_timer.setInterval(100)
+        self._update_timer.timeout.connect(self._poll_update)
+
         self._theme_toggle = QPushButton()
         self._theme_toggle.setObjectName("theme-toggle")
         self._update_theme_toggle_label()
@@ -152,6 +180,13 @@ class MainWindow(QMainWindow):
         self._palette_action.setShortcut(QKeySequence("Ctrl+K"))
         self._palette_action.triggered.connect(self.open_command_palette)
         self.addAction(self._palette_action)
+
+        self._guide_action = QAction("Guide", self)
+        self._guide_action.setObjectName("guide-action")
+        self._guide_action.setShortcuts([QKeySequence("?"), QKeySequence("F1")])
+        self._guide_action.triggered.connect(lambda: self.open_guide())
+        self.addAction(self._guide_action)
+        self.guide: GuideDialog | None = None
 
         self._watcher = PlumbnoteSyncWatcher(
             self._providers_path,
@@ -233,6 +268,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None:
             app.setStyleSheet(build_stylesheet(self._theme))
+        self._render_update_label()
 
     def current_theme(self) -> str:
         return self._theme
@@ -268,6 +304,9 @@ class MainWindow(QMainWindow):
 
     def command_entries(self) -> list[CommandEntry]:
         return [
+            CommandEntry("help.guide", "Open the guide", "Help", "?", lambda: self.open_guide()),
+            CommandEntry("updates.toggle", "Turn the update check on or off", "Help", "",
+                         self._toggle_update_check),
             CommandEntry("nav.trace", "Go to Trace", "Navigate", "", lambda: self.show_page(0)),
             CommandEntry("nav.evidence", "Go to Evidence", "Navigate", "", lambda: self.show_page(1)),
             CommandEntry("nav.repair", "Go to Repair", "Navigate", "", lambda: self.show_page(2)),
@@ -298,8 +337,73 @@ class MainWindow(QMainWindow):
         ] + [
             CommandEntry(f"report.{fmt.lower()}", f"Export {fmt} report", "Report", "",
                          lambda fmt=fmt: self.repair_page.export_dialog(fmt))
-            for fmt in ("JSON", "Markdown", "HTML")
+            for fmt in ("JSON", "Markdown", "HTML", "JUnit")
         ]
+
+    def update_check_enabled(self) -> bool:
+        """The "Check for updates" setting (on by default) and PLUMBDOCTOR_NO_UPDATE_CHECK."""
+        if updater.disabled_by_env():
+            return False
+        return str(self._settings.value(UPDATE_CHECK_KEY, "true")).lower() == "true"
+
+    def set_update_check(self, enabled: bool) -> None:
+        self._settings.setValue(UPDATE_CHECK_KEY, "true" if enabled else "false")
+        if not enabled:
+            self._update_label.hide()
+
+    def _toggle_update_check(self) -> None:
+        self.set_update_check(str(self._settings.value(UPDATE_CHECK_KEY, "true")).lower() != "true")
+
+    def start_update_check(self, fetch=updater.fetch_latest, now=None) -> bool:
+        """At most once a day, ask GitHub for a newer release on a background thread.
+
+        Never blocks: the answer arrives later through update_found. Returns whether it started.
+        """
+        now = time.time() if now is None else now
+        try:
+            last = float(self._settings.value(UPDATE_LAST_KEY, 0) or 0)
+        except (TypeError, ValueError):
+            last = 0.0
+        if not self.update_check_enabled() or 0 <= now - last < UPDATE_INTERVAL_SECONDS:
+            return False
+        self._settings.setValue(UPDATE_LAST_KEY, now)
+        updater.check_in_background(self._update_queue.put, fetch=fetch)
+        self._update_timer.start()
+        return True
+
+    def _poll_update(self) -> None:
+        try:
+            found = self._update_queue.get_nowait()
+        except queue.Empty:
+            return
+        self._update_timer.stop()
+        self.update_found.emit(found)
+
+    def _show_update(self, found) -> None:
+        if not found or not self.update_check_enabled():
+            return
+        self._update_found = found
+        self._render_update_label()
+        self._update_label.setToolTip("Opens the release page in your browser. Nothing is downloaded.")
+        self._update_label.show()
+
+    def _render_update_label(self) -> None:
+        found = getattr(self, "_update_found", None)
+        if not found:
+            return
+        accent = THEMES[self._theme]["accent"]  # the default link blue is unreadable on the dark sidebar
+        url, version = html.escape(found["url"], quote=True), html.escape(found["version"])
+        self._update_label.setText(
+            f'<a style="color:{accent}" href="{url}">PlumbDoctor {version} is available</a>')
+
+    def open_guide(self, tour: str = "start") -> GuideDialog:
+        """Show the guide (the ? key) on the given tour."""
+        if self.guide is None:
+            self.guide = GuideDialog(self)
+        self.guide.start(tour)
+        self.guide.show()
+        self.guide.raise_()
+        return self.guide
 
     def create_command_palette(self) -> CommandPaletteDialog:
         return CommandPaletteDialog(self.command_entries(), self)
