@@ -1,10 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## 1.3.1 - 2026-12-13
 
 Changed
 - Desktop app: a **Guide** and a **Commands** button in the sidebar; the guide opens by itself on the first start.
-- Desktop app: the window title shows the version ("PlumbDoctor 1.3.0").
+- Desktop app: the window title shows the version ("PlumbDoctor 1.3.1").
 - Desktop app: "AI: off" in the sidebar links to how to turn on Ask AI (PlumbCenter → Providers), with a tooltip and a command-palette entry.
 
 ## 1.3.0 - 2026-12-13

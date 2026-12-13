@@ -1,6 +1,6 @@
 {
   "name": "plumbdoctor",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Find the first broken handoff in a failed n8n, Airflow or agent tool-call run and check a field-mapping fix on recorded runs. Local and read-only.",
   "author": {
     "name": "Nikolas Stepan / Plumbnote",

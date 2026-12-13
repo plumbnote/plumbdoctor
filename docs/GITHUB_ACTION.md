@@ -43,7 +43,7 @@ composite action and runs on Linux, Windows and macOS runners.
 | `upload` | `true` | Upload the report directory as an artifact |
 | `artifact-name` | `plumbdoctor-report` | Artifact name; also keys the comment, so two jobs keep two comments |
 | `fail-on-broken` | `true` | Fail the step on a broken handoff; `false` only reports |
-| `package` | `plumbdoctor` | What pip installs, e.g. `plumbdoctor==1.3.0` |
+| `package` | `plumbdoctor` | What pip installs, e.g. `plumbdoctor==1.3.1` |
 | `python-version` | `3.12` | Python for PlumbDoctor (3.11 or later) |
 
 ## Outputs
