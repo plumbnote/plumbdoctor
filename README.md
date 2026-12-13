@@ -1,3 +1,61 @@
+# PlumbDoctor
+
+PlumbDoctor finds the first broken handoff in a failed automation run (n8n, Airflow, agent
+tool calls or its own step format) and checks a field-mapping fix on recorded runs, all on
+your machine.
+
+## Install
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.ps1 | iex
+```
+
+macOS / Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.sh | sh
+```
+
+Or with pipx:
+
+```sh
+pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/main.tar.gz"
+```
+
+## First run
+
+```sh
+plumbdoctor demo
+```
+
+No account, key or config. In about a second it runs the real engine on a bundled n8n run
+(synthetic data): it finds the step that lost its `email` field, proposes the mapping
+`contact_email -> email`, simulates it on the failed run and two older runs, and writes an
+HTML report.
+
+```text
+ 4  FAILED           409 ms    Add Mailchimp subscriber   <- first broken handoff: missing "email"
+...
+[CONFIRMED] The baseline run did receive "email" at this step.
+[INFERRED] "contact_email" probably should feed "email": it holds the value the baseline run had ...
+...
+Repair verified (simulated)
+Regression 1 passed: fixed by the mapping
+Regression 2 passed: inputs already satisfied
+```
+
+## Next steps
+
+- `plumbdoctor examples` lists the bundled n8n, Airflow and tool-call traces, with a ready
+  `diagnose` command for each.
+- `plumbdoctor diagnose YOUR-RUN.json` on your own export (exit `1` when broken, so it fits CI).
+- `plumbdoctor-gui`, then **Open example**, for the desktop app: **Trace → Evidence → Repair**.
+- `plumbdoctor --help` for every command, and the [CLI reference](#cli-reference) below.
+
+---
+
 <div align="center">
 
 ![PlumbDoctor: find the first broken handoff](assets/logo.png)
@@ -20,10 +78,10 @@ runs** before you touch production.
 > latest release is **[v1.1.0](https://github.com/plumbnote/plumbdoctor/releases/tag/v1.1.0)**.
 > It does **not** have: `plumbdoctor demo`, `timeline`, `report`, `--run`, the n8n / Airflow /
 > tool-call importers, **Open example**, CONFIRMED / INFERRED labels or repair notes. The
-> Windows zip on the Releases page is v1.1.0. The install commands below install `main`.
+> Windows zip on the Releases page is v1.1.0. The install commands above install `main`.
 > Items marked *(1.2.0)* below are in `main` only.
 
-[Try the demo](#try-it-in-one-command-120) · [Install](#install-one-line) · [What it reads](#what-it-reads-importers-120) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
+[First run](#first-run) · [Install](#install) · [What it reads](#what-it-reads-importers-120) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
 
 ![PlumbDoctor desktop app: the broken step highlighted in the execution timeline](docs/screenshots/trace.png)
 
@@ -51,52 +109,6 @@ PlumbDoctor does that walk for you, and it does it without sending your data any
 
 For people who maintain automations: n8n workflows, Airflow DAGs, agent tool pipelines and
 home-grown ETL.
-
-## Try it in one command *(1.2.0)*
-
-```sh
-pip install "plumbdoctor @ https://github.com/plumbnote/plumbdoctor/archive/main.tar.gz"
-plumbdoctor demo
-```
-
-The demo runs the real engine on a bundled n8n execution (synthetic data, nothing leaves your
-machine): it imports the failed run, finds the root cause, proposes a repair, simulates it on the
-failed run and two regression runs, and writes an HTML report.
-
-```text
-== 1. Import n8n-crm-sync-failed.json
-Recognized as: n8n execution, 4 steps run
- #  Status           Time      Step
- 1  ok               1 ms      CRM webhook
- 2  ok               212 ms    Load CRM record
- 3  ok               2 ms      Only active contacts
- 4  FAILED           409 ms    Add Mailchimp subscriber   <- first broken handoff: missing "email"
-
-== 2. Diagnose against the last good run (n8n-crm-sync-ok.json)
-...
-[CONFIRMED] Step 4 "Add Mailchimp subscriber" reads input "email", which it did not receive. ...
-[CONFIRMED] The baseline run did receive "email" at this step.
-[CONFIRMED] Step 4 "Add Mailchimp subscriber" recorded an error: Bad request - ...
-[INFERRED] The error at this step is probably caused by the missing "email": ...
-[INFERRED] "contact_email" probably should feed "email": it holds the value the baseline run had ...
-
-== 3. Proposed repair (INFERRED, highest-ranked candidate)
-Map contact_email -> email (baseline_value, score 80)
-
-== 4. Simulate the repair on the failed run and 2 regression runs
-Repair verified (simulated)
-No broken handoff
-Regression 1 passed: fixed by the mapping
-Regression 2 passed: inputs already satisfied
-Simulation only: the mapping was applied to a copy of the recorded step inputs. No workflow was re-run.
-...
-```
-
-In the desktop app the same journey is one click: **Open example** on the Trace page.
-
-Then try the other importers: `plumbdoctor examples` lists the bundled sample traces (n8n,
-Airflow, an agent tool-call transcript) and prints a ready `plumbdoctor diagnose` command for
-each failed run.
 
 ## What it reads *(importers: 1.2.0)*
 
@@ -137,19 +149,7 @@ export shapes with synthetic data, not captured from live instances.
   before every request, showing the destination and the exact payload.
 - 🖥️ **Native everywhere.** PySide6 / Qt 6 only: no web view, no local server, no Electron.
 
-## Install (one line)
-
-**Windows (PowerShell):**
-
-```powershell
-irm https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.ps1 | iex
-```
-
-**macOS / Linux:**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.sh | sh
-```
+## Install details
 
 The installers use **pipx** if you have it, then **uv**, then a private virtual environment.
 They need Python 3.11+, never ask for admin rights or `sudo`, and never run a downloaded binary.
@@ -261,10 +261,12 @@ plumbdoctor --help | --version
 - `diagnose` prints the failure report, or JSON with `--format json`. Exit `1` when broken.
   `--baseline-run N` picks the good run in a baseline file that holds several.
 - `verify` simulates `--map SOURCE=TARGET` pairs on the failed run and on `--regression` runs.
-  Exit `1` when rejected, or when some regression runs could not be checked (not verified).
+  Exit `1` when rejected, or when it is not verified: some regression runs could not be
+  checked, or the failed run has no missing input for a mapping to fill.
 - `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
-- `--run N` picks a run in a file that holds several (default: the first).
-- `--help` works after any command and ends with worked examples. `--debug` (or `PLUMB_DEBUG=1`) prints the traceback behind
+  `--regression` needs `--map`.
+- `--run N` picks a run in a file that holds several (default: the first). An empty run is an error only when it is the one you pick.
+- `--help` works after any command and ends with worked examples. `--debug` (or `PLUMB_DEBUG=1`; any value but empty or `0`) prints the traceback behind
   an error.
 
 ### Exit codes
@@ -284,10 +286,12 @@ In PlumbDoctor:
 - `0`: `diagnose` found no broken handoff, `verify` verified the repair; `demo`, `import`,
   `timeline` and `report` finished.
 - `1`: `diagnose` found a broken handoff; `verify` rejected the repair, or could not verify it
-  because some regression runs could not be checked.
+  because some regression runs could not be checked or the failed run had nothing to fix.
 - `2`: a wrong command line, or a trace, baseline or regression file that is missing,
   unreadable, not valid JSON, in no supported format, or has no steps (an empty or truncated
-  export is never reported as healthy); also an `--out` in a folder that does not exist.
+  export is never reported as healthy) or a `duration_ms` that is not a finite number; also an
+  `--out` in a folder that does not exist or a name the OS refuses, and `report --regression`
+  without `--map`.
 - `3`: writing a report failed for a reason other than the path (for example a full disk),
   the output pipe closed, an unexpected internal error, or `plumbdoctor-gui` without the `gui`
   extra (PySide6 missing) or unable to start.
@@ -406,6 +410,12 @@ Bug reports, trace converters, docs fixes and code are all welcome. See
 
 ## More from Plumbnote
 
+- **[PlumbScout](https://github.com/plumbnote/plumbscout)**: watches a supplier's price list and tells you what changed.
+- **[PlumbStudio](https://github.com/plumbnote/plumbstudio)**: turns one product brief into reviewed, scheduled marketing copy, kept on your machine.
+- **[PlumbGate](https://github.com/plumbnote/plumbgate)**: allows, denies or holds an AI agent's tool call for human approval, with a tamper-evident log.
+- **[PlumbCode](https://github.com/plumbnote/plumbcode)**: when one AI coding CLI hits its limit, hands the task to the next in the same working tree.
+- **[PlumbCenter](https://github.com/plumbnote/plumbcenter)**: one window and one CLI to install, run and update every Plumbnote app.
+- **[PlumbBridge](https://github.com/plumbnote/plumbbridge)**: turns an OpenAPI description into tools an AI agent can call, as a local MCP server.
 - **[PlumbCheck](https://github.com/plumbnote/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
 - All projects: [github.com/plumbnote](https://github.com/plumbnote) · [plumbnote.com](https://plumbnote.com)
 

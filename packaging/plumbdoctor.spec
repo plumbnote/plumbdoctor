@@ -67,7 +67,7 @@ def analyse(script):
     )
 
 
-gui = analyse(launcher("gui", "plumbdoctor.gui.app"))
+gui = analyse(launcher("gui", "plumbdoctor.gui"))
 cli = analyse(launcher("cli", "plumbdoctor.cli"))
 
 gui_exe = EXE(

@@ -9,14 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from plumbdoctor.gui.main_window import MainWindow
-from plumbdoctor.gui.theme import (
-    SETTINGS_APP,
-    SETTINGS_ORG,
-    THEME_KEY,
-    build_stylesheet,
-    concrete_theme,
-)
-from plumbdoctor.providers import default_settings_path, load_theme_preference
+from plumbdoctor.gui.theme import SETTINGS_APP, SETTINGS_ORG
 
 
 def trace_argument(argv: list[str]) -> str | None:
@@ -53,16 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setOrganizationName(SETTINGS_ORG)
     app.setApplicationName(SETTINGS_APP)
 
-    from PySide6.QtCore import QSettings
-
-    settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
-    fallback = settings.value(THEME_KEY, "dark")
-    if fallback not in ("dark", "light"):
-        fallback = "dark"
-    theme = concrete_theme(load_theme_preference(default_settings_path()), fallback=fallback)
-    app.setStyleSheet(build_stylesheet(theme))
-
-    window = MainWindow(settings=settings)
+    window = MainWindow()  # it reads the theme and applies the stylesheet
     window.show()
     # app.arguments(): Qt has already removed its own options such as -platform.
     arguments = app.arguments()

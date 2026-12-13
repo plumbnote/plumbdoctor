@@ -44,8 +44,12 @@ jobs:
       - name: Install Qt runtime libraries (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0
+          # Up to 3 tries: the Ubuntu package mirrors flake now and then.
+          for attempt in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0 && exit 0
+            sleep 15
+          done
+          exit 1
       - run: pip install -e ".[gui,dev]" ruff
       - run: ruff check .
       - run: python -m pytest -q

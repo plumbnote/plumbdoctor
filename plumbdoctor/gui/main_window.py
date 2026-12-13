@@ -95,24 +95,16 @@ class MainWindow(QMainWindow):
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
 
-        self._btn_trace = QPushButton("Trace")
-        self._btn_trace.setObjectName("nav-trace")
-        self._btn_trace.setCheckable(True)
-        self._btn_trace.setChecked(True)
-
-        self._btn_evidence = QPushButton("Evidence")
-        self._btn_evidence.setObjectName("nav-evidence")
-        self._btn_evidence.setCheckable(True)
-
-        self._btn_repair = QPushButton("Repair")
-        self._btn_repair.setObjectName("nav-repair")
-        self._btn_repair.setCheckable(True)
-
-        for idx, btn in enumerate(
-            (self._btn_trace, self._btn_evidence, self._btn_repair)
-        ):
+        self._nav_buttons = []
+        for idx, title in enumerate(("Trace", "Evidence", "Repair")):
+            btn = QPushButton(title)
+            btn.setObjectName(f"nav-{title.lower()}")
+            btn.setCheckable(True)
+            btn.clicked.connect(lambda _=False, idx=idx: self.show_page(idx))
             self._nav_group.addButton(btn, idx)
             side_layout.addWidget(btn)
+            self._nav_buttons.append(btn)
+        self._nav_buttons[0].setChecked(True)
 
         side_layout.addStretch()
 
@@ -144,10 +136,6 @@ class MainWindow(QMainWindow):
         self.main_splitter.addWidget(sidebar)
         self.main_splitter.addWidget(self._stack)
         root.addWidget(self.main_splitter, 1)
-
-        self._btn_trace.clicked.connect(lambda: self.show_page(0))
-        self._btn_evidence.clicked.connect(lambda: self.show_page(1))
-        self._btn_repair.clicked.connect(lambda: self.show_page(2))
 
         self.trace_page.trace_changed.connect(self._on_trace_changed)
         self.trace_page.example_requested.connect(self.load_example)
@@ -254,8 +242,7 @@ class MainWindow(QMainWindow):
 
     def show_page(self, index: int) -> None:
         self._stack.setCurrentIndex(index)
-        button = (self._btn_trace, self._btn_evidence, self._btn_repair)[index]
-        button.setChecked(True)
+        self._nav_buttons[index].setChecked(True)
 
     def load_file(self, path: str) -> None:
         """Load a trace file into the Trace page."""
@@ -308,27 +295,10 @@ class MainWindow(QMainWindow):
                 "",
                 self.repair_page.choose_regressions,
             ),
-            CommandEntry(
-                "report.json",
-                "Export JSON report",
-                "Report",
-                "",
-                self.repair_page._export_json_dialog,
-            ),
-            CommandEntry(
-                "report.markdown",
-                "Export Markdown report",
-                "Report",
-                "",
-                self.repair_page._export_markdown_dialog,
-            ),
-            CommandEntry(
-                "report.html",
-                "Export HTML report",
-                "Report",
-                "",
-                self.repair_page._export_html_dialog,
-            ),
+        ] + [
+            CommandEntry(f"report.{fmt.lower()}", f"Export {fmt} report", "Report", "",
+                         lambda fmt=fmt: self.repair_page.export_dialog(fmt))
+            for fmt in ("JSON", "Markdown", "HTML")
         ]
 
     def create_command_palette(self) -> CommandPaletteDialog:

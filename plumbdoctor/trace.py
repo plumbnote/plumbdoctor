@@ -1,7 +1,7 @@
 """Load, dump, and redact traces."""
 
-import copy
 import json
+import math
 import os
 import re
 
@@ -159,6 +159,8 @@ def _normalize_step(step):
         if step.get(field) is not None:
             if not isinstance(step[field], kind) or isinstance(step[field], bool):
                 raise ValueError(f"step {field} has the wrong type")
+            if field == "duration_ms" and not math.isfinite(step[field]):
+                raise ValueError("step duration_ms must be a finite number")
             result[field] = step[field]
 
     return result
@@ -246,7 +248,7 @@ def _read_jsonl(f):
     return values
 
 
-def load_document(path):
+def load_document(path, require_steps=True):
     """One file, many runs. Return a list of normalized envelopes.
 
     ``.json`` accepts a step list, one envelope, a list of runs, or
@@ -254,7 +256,7 @@ def load_document(path):
     value per non-empty line. Runs exported by a supported tool (see
     plumbdoctor.importers) are converted. A file with no runs, a file over
     MAX_TRACE_BYTES, or one nested too deeply raises ValueError; a run with no
-    steps raises EmptyTraceError.
+    steps raises EmptyTraceError unless require_steps is False.
     """
     if os.path.getsize(path) > MAX_TRACE_BYTES:
         raise ValueError(
@@ -278,15 +280,21 @@ def load_document(path):
         raise ValueError("trace file has no runs")
 
     envelopes = [_normalize_envelope(run) for run in runs]
-    for number, envelope in enumerate(envelopes, start=1):
-        if not envelope["steps"]:
-            # An empty or truncated export must never read as a healthy run.
-            where = f"run {number} of the trace" if len(envelopes) > 1 else "the trace"
-            raise EmptyTraceError(
-                f"{where} has no steps, so there is nothing to diagnose. "
-                "Check that the export is complete."
-            )
+    if require_steps:
+        for number, envelope in enumerate(envelopes, start=1):
+            check_steps(envelope, number, len(envelopes))
     return envelopes
+
+
+def check_steps(envelope, number=1, total=1):
+    """Raise EmptyTraceError for run `number` of `total` when it has no steps."""
+    if not envelope["steps"]:
+        # An empty or truncated export must never read as a healthy run.
+        where = f"run {number} of the trace" if total > 1 else "the trace"
+        raise EmptyTraceError(
+            f"{where} has no steps, so there is nothing to diagnose. "
+            "Check that the export is complete."
+        )
 
 
 def load_trace(path):
@@ -303,5 +311,5 @@ def dump_trace(envelope):
 
 
 def redact_trace(envelope):
-    """Deep-copy envelope and redact every sensitive value in the document."""
-    return redact(copy.deepcopy(envelope))
+    """A redacted copy of the envelope (redact never mutates its input)."""
+    return redact(envelope)
