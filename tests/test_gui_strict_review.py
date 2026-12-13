@@ -236,7 +236,7 @@ def test_gui_entry_point_without_pyside6_explains(tmp_path):
             "sys.exit(main([]))\n")
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
                             text=True, timeout=60)
-    assert result.returncode == 2
+    assert result.returncode == 3  # a missing dependency
     assert "plumbdoctor[gui]" in result.stderr and "Traceback" not in result.stderr
 
 

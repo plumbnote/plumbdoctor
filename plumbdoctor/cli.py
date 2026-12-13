@@ -1,9 +1,11 @@
 """Command-line interface for PlumbDoctor."""
 
+import errno
 import json
 import os
 import sys
 import tempfile
+import traceback
 from importlib.util import find_spec
 
 from .diagnose import diagnose, format_diagnosis, format_timeline
@@ -39,15 +41,18 @@ exit codes (shared by all Plumb apps):
   0    success: no broken handoff / repair verified
   1    the check ran and found something: broken handoff / repair rejected, or not
        verified because some regression runs could not be checked
-  2    could not do it: wrong command line, or a bad, missing, empty (no steps) or
-       corrupt file (the message says which)
-  130  interrupted
+  2    usage or input error: wrong command line, or a bad, missing, unreadable,
+       empty (no steps) or corrupt file (the message says which)
+  3    runtime error you did not cause: a write failed (disk full, ...) or an
+       unexpected internal error
+  130  interrupted (Ctrl+C)
 
 Nothing is sent anywhere and no workflow is re-run: verify applies the mapping
 to a copy of the recorded step inputs.
 
   -h, --help     show this help
   -V, --version  show the version
+  --debug        show the traceback behind an error (or set PLUMB_DEBUG=1)
 
 Desktop app: plumbdoctor-gui"""
 
@@ -56,6 +61,10 @@ EXAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "examples")
 
 class _Usage(Exception):
     """A command line the user has to fix. Exit code 2."""
+
+
+class _RuntimeFailure(Exception):
+    """A failure the user did not cause directly (I/O). Exit code 3."""
 
 
 def _options(args, spec, trace=True):
@@ -109,9 +118,12 @@ def _write(out, write):
     """Run write(); a failure names the output file, not an input."""
     try:
         write()
-    except OSError as e:
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError, PermissionError) as e:
+        # The --out path itself is wrong: the user can fix it.
         reason = "the folder does not exist" if isinstance(e, FileNotFoundError) else e.strerror
         raise _Usage(f"cannot write {out}: {reason}") from None
+    except OSError as e:  # disk full, device error, ...
+        raise _RuntimeFailure(f"cannot write {out}: {e.strerror or e}") from None
 
 
 def _output(out, *inputs):
@@ -143,10 +155,57 @@ def _regressions(paths):
     return [run for path in paths for run in load_regressions(path)]
 
 
+def _classify(e):
+    """(exit code, one-line message) for an error that ended a command."""
+    if isinstance(e, (_Usage, EmptyTraceError)):
+        return 2, str(e)
+    if isinstance(e, _RuntimeFailure):
+        return 3, str(e)
+    if isinstance(e, FileNotFoundError):
+        return 2, f"file not found: {e.filename}"
+    if isinstance(e, OSError) and e.filename is not None:
+        return 2, f"cannot open {e.filename}: {e.strerror}"
+    if isinstance(e, json.JSONDecodeError):
+        return 2, f"invalid JSON: {e}"
+    if isinstance(e, UnicodeDecodeError):
+        return 2, "trace is not UTF-8 text"
+    if isinstance(e, ValueError):  # the loaders' "this file is wrong" errors
+        return 2, str(e)
+    return 3, (f"unexpected internal error: {type(e).__name__}: {e} "
+               "(run with --debug or PLUMB_DEBUG=1 for the traceback)")
+
+
 def main(argv=None):
+    """Run one command and return its exit code (see USAGE). Never raises."""
     if argv is None:
         argv = sys.argv[1:]
+    debug = "--debug" in argv or os.environ.get("PLUMB_DEBUG") == "1"
+    argv = [arg for arg in argv if arg != "--debug"]
+    try:
+        code = _run(argv, debug)
+        sys.stdout.flush()  # a closed pipe shows here, not at interpreter exit
+        return code
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 130
+    except OSError as e:
+        if not _pipe_closed(e):
+            print(f"error: cannot write the output: {e}", file=sys.stderr)
+            return 3
+        # Whoever read our output went away (| head). Point stdout at devnull
+        # so the interpreter's final flush does not fail again.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        return 3
 
+
+def _pipe_closed(e):
+    """True when stdout's reader went away. Windows reports EINVAL, not EPIPE."""
+    return isinstance(e, BrokenPipeError) or (
+        isinstance(e, OSError) and e.filename is None and e.errno in (errno.EPIPE, errno.EINVAL))
+
+
+def _run(argv, debug):
     if not argv:
         print("error: no command given", file=sys.stderr)
         print(USAGE, file=sys.stderr)
@@ -167,26 +226,18 @@ def main(argv=None):
         return 2
 
     # Trace files are untrusted input: every way they can be bad ends here as
-    # one line on stderr and exit 2, never a traceback.
+    # one line on stderr and exit 2; anything else is exit 3. No traceback
+    # unless --debug or PLUMB_DEBUG=1.
     try:
         return handler(argv[1:])
-    except _Usage as e:
-        message = str(e)
-    except EmptyTraceError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 2
-    except FileNotFoundError as e:
-        message = f"file not found: {e.filename}"
-    except OSError as e:
-        message = f"cannot open {e.filename}: {e.strerror}"
-    except json.JSONDecodeError as e:
-        message = f"invalid JSON: {e}"
-    except UnicodeDecodeError:
-        message = "trace is not UTF-8 text"
-    except ValueError as e:
-        message = str(e)
-    print(f"error: {message}", file=sys.stderr)
-    return 2
+    except Exception as e:
+        if _pipe_closed(e):
+            raise
+        code, message = _classify(e)
+        if debug:
+            traceback.print_exc()
+        print(f"error: {message}", file=sys.stderr)
+        return code
 
 
 def cmd_import(args):

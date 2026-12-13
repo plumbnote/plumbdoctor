@@ -258,20 +258,37 @@ plumbdoctor --help | --version
   Exit `1` when rejected, or when some regression runs could not be checked (not verified).
 - `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
 - `--run N` picks a run in a file that holds several (default: the first).
-- Exit `2` means the command line or the file was wrong, or the trace has no steps (an empty
-  or truncated export, never reported as healthy); the message says which.
-- `--help` works after any command.
+- `--help` works after any command. `--debug` (or `PLUMB_DEBUG=1`) prints the traceback behind
+  an error.
 
-Exit codes, the same in every Plumb app:
+### Exit codes
+
+The same table in every Plumb app:
 
 | Code | Meaning |
 |---|---|
-| 0 | Success. |
-| 1 | The check ran and found something (a broken handoff, a rejected or unconfirmed repair, a failed gate). |
-| 2 | Could not do it: wrong command line, or bad, missing, empty or corrupt input, an unknown app, or the operation or fetch failed. |
-| 3 | PlumbGate only: the call is held for approval. |
-| 4 | PlumbGate only: the call is denied. |
-| 130 | Interrupted (Ctrl+C). |
+| 0 | Success; nothing wrong found |
+| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied or held |
+| 2 | Usage, configuration or input error (bad flags, bad config file, unreadable/invalid/empty input) |
+| 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
+| 130 | Interrupted (Ctrl-C) |
+
+In PlumbDoctor:
+
+- `0`: `diagnose` found no broken handoff, `verify` verified the repair; `demo`, `import`,
+  `timeline` and `report` finished.
+- `1`: `diagnose` found a broken handoff; `verify` rejected the repair, or could not verify it
+  because some regression runs could not be checked.
+- `2`: a wrong command line, or a trace, baseline or regression file that is missing,
+  unreadable, not valid JSON, in no supported format, or has no steps (an empty or truncated
+  export is never reported as healthy); also an `--out` in a folder that does not exist.
+- `3`: writing a report failed for a reason other than the path (for example a full disk),
+  the output pipe closed, an unexpected internal error, or `plumbdoctor-gui` without the `gui`
+  extra (PySide6 missing) or unable to start.
+- `130`: interrupted with Ctrl+C.
+
+Errors are one `error:` line on stderr, never a traceback, unless you pass `--debug` or set
+`PLUMB_DEBUG=1`.
 
 The CLI uses only the Python standard library, so installing without the `[gui]` extra stays
 dependency-free for servers and CI.
@@ -367,7 +384,7 @@ the small step format above. See [What it reads](#what-it-reads).
 input in the recorded runs you gave it. You still make the change in your tool and run it.
 
 **Can I use it in CI?** Yes. `plumbdoctor diagnose` exits `1` on a broken run, `2` on an empty
-trace, and
+trace (see [Exit codes](#exit-codes)), and
 `--format json` gives a machine-readable report.
 
 **Why a desktop app instead of a web UI?** Traces often hold customer data. A native app with no
