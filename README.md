@@ -2,14 +2,27 @@
 
 <!-- mcp-name: io.github.plumbnote/plumbdoctor -->
 
-PlumbDoctor finds the first broken handoff in a failed automation run (n8n, Airflow, agent
-tool calls or its own step format) and checks a field-mapping fix on recorded runs, all on
-your machine.
+<div align="center">
+
+![PlumbDoctor: find the first broken handoff](assets/logo.png)
+
+![Animated terminal output of the minimal trace walk](assets/preview.gif)
+
+</div>
+
+**Your automation broke at step 14. PlumbDoctor finds the first broken handoff in the failed run (n8n, Airflow, agent tool calls or its own step format) and checks a field-mapping fix on recorded runs, all on your machine.**
 
 **[Docs website](https://plumbnote.github.io/plumbdoctor/)** ·
 [Quickstart](docs/QUICKSTART.md) · [Connect your agent](docs/CONNECT_YOUR_AGENT.md) ·
 [Claude Code plugin](plugins/plumbdoctor/) · [GitHub Action](docs/GITHUB_ACTION.md) ·
 [Examples](examples/) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Privacy](docs/PRIVACY.md)
+
+[![CI](https://github.com/plumbnote/plumbdoctor/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbdoctor/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/plumbnote/plumbdoctor?color=F6A67A&label=release)](https://github.com/plumbnote/plumbdoctor/releases/latest)
+![Python](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)
+![Qt](https://img.shields.io/badge/native-PySide6%20%2F%20Qt%206-41CD52?logo=qt&logoColor=white)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## Install
 
@@ -28,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.
 Or with pipx:
 
 ```sh
-pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.2.0.tar.gz"
+pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.0.tar.gz"
 ```
 
 ## First run
@@ -100,42 +113,13 @@ and Grok has no official local CLI to set up.
   `diagnose` command for each.
 - `plumbdoctor diagnose YOUR-RUN.json` on your own export (exit `1` when broken, so it fits CI).
 - `plumbdoctor-gui`, then **Open example**, for the desktop app: **Trace → Evidence → Repair**.
+  Press `?` there for the "Your first diagnosis" walkthrough; `plumbdoctor guide start` prints
+  the same steps in the terminal.
 - `plumbdoctor --help` for every command, and the [CLI reference](#cli-reference) below.
-
----
-
-<div align="center">
-
-![PlumbDoctor: find the first broken handoff](assets/logo.png)
-
-### Your automation broke at step 14. PlumbDoctor tells you why.
-
-Open a failed workflow run. PlumbDoctor walks it in execution order, stops at the **first step
-whose input is missing**, shows what is **confirmed by the trace** and what is **inferred**, ranks
-the fields that most likely should have filled it, and lets you **simulate the fix on recorded
-runs** before you touch production.
-
-[![CI](https://github.com/plumbnote/plumbdoctor/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbdoctor/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/plumbnote/plumbdoctor?color=F6A67A&label=release)](https://github.com/plumbnote/plumbdoctor/releases/latest)
-![Python](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)
-![Qt](https://img.shields.io/badge/native-PySide6%20%2F%20Qt%206-41CD52?logo=qt&logoColor=white)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-
-> **Version note.** This README describes `main`, which is **1.2.0, not released yet**. The
-> latest release is **[v1.1.0](https://github.com/plumbnote/plumbdoctor/releases/tag/v1.1.0)**.
-> It does **not** have: `plumbdoctor demo`, `timeline`, `report`, `--run`, the n8n / Airflow /
-> tool-call importers, **Open example**, CONFIRMED / INFERRED labels or repair notes. The
-> Windows zip on the Releases page is v1.1.0. The install commands above install the
-> `v1.2.0` tag, which works once 1.2.0 is released. Items marked *(1.2.0)* below are in `main` only.
-
-[First run](#first-run) · [Install](#install) · [What it reads](#what-it-reads-importers-120) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
-
-![PlumbDoctor desktop app: the broken step highlighted in the execution timeline](docs/screenshots/trace.png)
-
-</div>
-
----
+- The [docs website](https://plumbnote.github.io/plumbdoctor/) has guides to
+  [diagnosing](docs/DIAGNOSE.md), [repairing](docs/REPAIR.md),
+  [reports and CI](docs/REPORTS_AND_CI.md) and a [benchmark](docs/BENCHMARK.md);
+  [`examples/`](examples/) has five runnable cases.
 
 ## Why PlumbDoctor?
 
@@ -143,7 +127,10 @@ A CRM sync stops after someone renames `email` to `contact_email`. The workflow 
 *"Bad request"* at the last step. You scroll through 40 JSON blobs looking for the one field that
 moved.
 
-PlumbDoctor does that walk for you, and it does it without sending your data anywhere:
+Open the failed run. PlumbDoctor walks it in execution order, stops at the **first step whose
+input is missing**, shows what is **confirmed by the trace** and what is **inferred**, ranks the
+fields that most likely should have filled it, and lets you **simulate the fix on recorded runs**
+before you touch production. It does that without sending your data anywhere:
 
 | | Scrolling run logs | Re-running in production | **PlumbDoctor** |
 |---|:---:|:---:|:---:|
@@ -153,12 +140,12 @@ PlumbDoctor does that walk for you, and it does it without sending your data any
 | Compares the failed run with a last-known-good run | manual | ✗ | **✓** |
 | Re-checks a mapping on other recorded runs: flags runs it leaves broken or conflicts with | ✗ | risky | **✓** (simulated) |
 | Masks passwords, tokens and API keys before display or export | ✗ | ✗ | **✓** |
-| Runs locally, no account, no cloud, standard-library CLI | ✓ | ✗ | **✓** |
+| Runs locally, no account, no cloud, pure-Python CLI | ✓ | ✗ | **✓** |
 
 For people who maintain automations: n8n workflows, Airflow DAGs, agent tool pipelines and
 home-grown ETL.
 
-## What it reads *(importers: 1.2.0)*
+## What it reads
 
 | Source | What you give it | What you get |
 |---|---|---|
@@ -194,7 +181,11 @@ export shapes with synthetic data, not captured from live instances.
   [GitHub Action](docs/GITHUB_ACTION.md).
 - ⌨️ **Keyboard-first.** `Ctrl+K` command palette to jump between pages, toggle the theme or export;
   `?` opens guided tours of each screen (`plumbdoctor guide` in the terminal).
-- 🎨 **Dark, light or system theme** on the shared Plumbnote design system (bundled Inter and JetBrains Mono, Lucide icons), synced live with PlumbCenter's `settings.json`.
+- 🎨 **Dark, Light or System theme** on the shared Plumbnote design system: emerald accent,
+  bundled Inter and JetBrains Mono, Lucide icons, empty states and inline error banners. It
+  follows PlumbCenter's `settings.json` live.
+- 🔌 **MCP server, Claude Code plugin and GitHub Action.** Use it from your AI client, or
+  diagnose a run in CI with reports in the job summary and a pull request comment.
 - 🤖 **Optional AI second opinion** through your own provider. Off by default, and it asks
   before every request, showing the destination and the exact payload.
 - 🖥️ **Native everywhere.** PySide6 / Qt 6 only: no web view, no local server, no Electron.
@@ -203,9 +194,10 @@ export shapes with synthetic data, not captured from live instances.
 
 The installers use **pipx** if you have it, then **uv**, then a private virtual environment.
 They need Python 3.11+, never ask for admin rights or `sudo`, and never run a downloaded binary.
-On Windows they also add a **PlumbDoctor** Start Menu shortcut.
+On Windows, whichever of the three it uses, the installer adds a per-user **PlumbDoctor** Start
+Menu shortcut with the app icon, so Windows search finds the app (`-NoShortcut` skips it).
 
-By default the installers install the `v1.2.0` release, as described here. Pick another branch
+By default the installers install the `v1.3.0` release, as described here. Pick another branch
 or tag with `PLUMBDOCTOR_REF=main` (or `-Ref main` when you run the `.ps1` file directly).
 Read either script before piping it to a shell if you prefer. They are short.
 
@@ -215,21 +207,21 @@ Read either script before piping it to a shell if you prefer. They are short.
 **With pipx or uv directly:**
 
 ```sh
-pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.2.0.tar.gz"
-uv tool install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.2.0.tar.gz"
+pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.0.tar.gz"
+uv tool install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.0.tar.gz"
 ```
 
 **Windows app, no Python needed:** download `plumbdoctor-windows-x64.zip` from the
 [latest release](https://github.com/plumbnote/plumbdoctor/releases/latest), unzip it, and run
-`plumbdoctor-gui.exe`. Check the download against `SHA256SUMS.txt`. That zip is **v1.1.0**, not
-the 1.2.0 described here; the exe is not code-signed, so Windows SmartScreen may warn.
+`plumbdoctor-gui.exe`. Check the download against `SHA256SUMS.txt`. The exe is not code-signed,
+so Windows SmartScreen may warn.
 
 **From source:**
 
 ```sh
 git clone https://github.com/plumbnote/plumbdoctor.git
 cd plumbdoctor
-pip install -e .              # command line only, no dependencies
+pip install -e .              # command line only (one pure-Python dependency, plumbnote-common)
 pip install -e ".[gui]"       # adds the desktop app
 pip install -e ".[ai]"        # adds OS keyring access for the optional AI hook
 ```
@@ -268,9 +260,9 @@ Or open it in the desktop app and click through **Trace → Evidence → Repair*
 plumbdoctor-gui demo/fixture.json
 ```
 
-![Animated terminal output of the minimal trace walk](assets/preview.gif)
-
 ## The desktop app
+
+![PlumbDoctor desktop app: the broken step highlighted in the execution timeline](docs/screenshots/trace.png)
 
 | Evidence | Repair |
 |---|---|
@@ -284,9 +276,14 @@ plumbdoctor-gui demo/fixture.json
   with the reason for each. **Ask AI** is optional and asks before it sends anything.
 - **Repair.** Simulate the selected mapping on a copy of the failed run, check it against other
   recorded runs, and export JSON, Markdown, HTML or JUnit reports.
-- **Guide.** `?` (or F1) opens guided tours of the Trace, Evidence and Repair screens.
-- **Theme.** Dark, Light or System (follows the OS) at the bottom of the sidebar.
-- **Command palette.** `Ctrl+K` jumps between pages, switches the theme, or exports a report.
+- **Guide.** `?` (or F1) opens the "Your first diagnosis" walkthrough, with tours of the Trace,
+  Evidence and Repair screens. It switches to each screen and outlines the control each step
+  talks about.
+- **Theme.** Dark, Light or System (follows the OS live) at the bottom of the sidebar.
+- **Command palette.** `Ctrl+K` jumps between pages, opens a trace or the example, toggles
+  secrets, switches the theme, opens the guide, or exports a report.
+- **Empty and error states.** Each page says what to do when it has nothing to show. A file
+  that cannot be opened or a report that cannot be written shows an inline banner, not a dialog.
 - **Update check.** At most once a day the app asks GitHub Releases whether a newer version
   exists and shows a link; nothing is downloaded. Turn it off with `PLUMBDOCTOR_NO_UPDATE_CHECK=1`
   or from the command palette ([Privacy](docs/PRIVACY.md)).
@@ -365,8 +362,21 @@ Errors are one `plumbdoctor: error:` line on stderr, never a traceback, unless y
 closest one, and a missing or unrecognised trace points to `plumbdoctor examples` or lists the
 supported formats.
 
-The CLI uses only the Python standard library, so installing without the `[gui]` extra stays
-dependency-free for servers and CI.
+Without the `[gui]` extra the CLI needs only the standard library and `plumbnote-common` (pure
+Python, no dependencies of its own), so it stays light for servers and CI.
+
+## GitHub Action
+
+```yaml
+- uses: plumbnote/plumbdoctor@main
+  with:
+    trace: runs/failed.json
+    baseline: runs/good.json
+```
+
+It runs `diagnose`, writes Markdown, HTML, JUnit and JSON reports, adds the Markdown to the job
+summary, uploads the reports and can post one pull request comment. Inputs and outputs:
+[docs/GITHUB_ACTION.md](docs/GITHUB_ACTION.md).
 
 ## Trace format
 
@@ -413,12 +423,13 @@ list of runs, and `.jsonl` files with one run per line. Files over 50 MB are ref
 
 PlumbDoctor reads the same provider file as [PlumbCenter](https://github.com/plumbnote/plumbcenter):
 **`~/.plumbnote/providers.json`** (Windows: `%USERPROFILE%\.plumbnote\providers.json`). Set
-**`PLUMBNOTE_HOME`** to use a different directory.
+**`PLUMBNOTE_HOME`** to use a different directory. Reading these files and keys goes through the
+shared [`plumbnote-common`](https://pypi.org/project/plumbnote-common/) package.
 
 Never put API keys in `providers.json`. For an enabled provider, set **`"secret": "keyring"`** and
 store the key in the **OS keyring** (service **`plumbnote`**, username = provider id). On
 Windows, a key PlumbCenter saved as a DPAPI-encrypted file `secrets\<provider id>.bin` next to
-`providers.json` is read too. A local Ollama (`http://localhost:11434/v1`) needs no key.
+`providers.json` is read too, as are keys PlumbCenter saved under its older names. A local Ollama (`http://localhost:11434/v1`) needs no key.
 Supported provider ids: `openai`, `groq`, `openrouter`, `ollama`, `z.ai` and `zai`.
 
 ```json

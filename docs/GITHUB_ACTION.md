@@ -62,7 +62,7 @@ A bad or missing trace (exit `2` or `3`) always fails the step.
   comment, and the job is not failed for it.
 - Reports mask secrets but contain your trace data; the comment and artifact are visible to
   everyone who can read the repository.
-- The `--out` and `--format junit` options the Action uses arrive in the release after 1.2.0.
-  Until that is on PyPI, set `package` to this repository:
+- The `--out` and `--format junit` options the Action uses need PlumbDoctor 1.3.0 or newer.
+  Until 1.3.0 is on PyPI, set `package` to this repository:
   `package: "plumbdoctor @ git+https://github.com/plumbnote/plumbdoctor"`.
 - This repository tests the Action on every pull request: [`.github/workflows/action.yml`](../.github/workflows/action.yml).

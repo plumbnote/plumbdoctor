@@ -6,13 +6,13 @@
 # Installs the CLI and the desktop app with pipx when available, then uv, then a
 # private venv. It never uses sudo, never edits your shell startup files, and
 # never executes a downloaded binary. Overrides: PLUMBDOCTOR_REF (branch or tag,
-# default v1.2.0), PLUMBDOCTOR_PYTHON, PLUMBDOCTOR_INSTALL_DIR, PLUMBDOCTOR_BIN_DIR,
+# default v1.3.0), PLUMBDOCTOR_PYTHON, PLUMBDOCTOR_INSTALL_DIR, PLUMBDOCTOR_BIN_DIR,
 # PLUMBDOCTOR_SOURCE, PLUMBDOCTOR_ARCHIVE_URL, PLUMBDOCTOR_METHOD
 # (auto|pipx|uv|venv). PLUMBDOCTOR_INSTALL_DRY_RUN=1 prints the plan only.
 set -eu
 
 REPO="${PLUMBDOCTOR_REPO:-plumbnote/plumbdoctor}"
-REF="${PLUMBDOCTOR_REF:-v1.2.0}"
+REF="${PLUMBDOCTOR_REF:-v1.3.0}"
 ASSET_URL="${PLUMBDOCTOR_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBDOCTOR_SOURCE:-}"
 DRY_RUN="${PLUMBDOCTOR_INSTALL_DRY_RUN:-0}"
