@@ -14,6 +14,8 @@ Added
 
 Changed
 - The README FAQ moved to `docs/TROUBLESHOOTING.md`.
+- The desktop app is redesigned on the shared Plumbnote design system (`plumbnote-common` 0.2, now part of the `[gui]` extra): bundled Inter and JetBrains Mono, Lucide icons, page titles, empty states, inline error banners instead of message boxes, badges, and a Dark / Light / System theme switch. Its accent is now emerald, the colour of its PlumbCenter tile. See `docs/UI_UX_AUDIT.md`.
+- The desktop app opens faster: the theme is applied before the window is built, and the stylesheet names one bundled font instead of a fallback list. See `docs/PERFORMANCE_AUDIT.md`.
 
 ## [1.2.0] - Unreleased
 

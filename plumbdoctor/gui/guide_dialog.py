@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
 from plumbdoctor.guide import TOURS
 
 # Scoped to the object name so the outline does not cascade into the target's child widgets.
-_HIGHLIGHT = "#{name} {{ border: 2px solid #79ccf3; border-radius: 4px; }}"
+_HIGHLIGHT = "#{name} {{ border: 2px solid {color}; border-radius: 6px; }}"
 
 
 class GuideDialog(QDialog):
@@ -27,7 +28,7 @@ class GuideDialog(QDialog):
         self.setObjectName("guide-dialog")
         self.setWindowTitle("PlumbDoctor guide")
         self.setModal(False)
-        self.resize(440, 260)
+        self.resize(460, 280)
         self._window = window
         self._step = 0
         self._target: QWidget | None = None
@@ -41,33 +42,43 @@ class GuideDialog(QDialog):
 
         self.counter = QLabel()
         self.counter.setObjectName("guide-counter")
+        self.counter.setProperty("role", "muted")
         self.title = QLabel()
         self.title.setObjectName("guide-title")
-        self.title.setStyleSheet("font-weight: 600; font-size: 15px;")
         self.text = QLabel()
         self.text.setObjectName("guide-text")
+        self.text.setProperty("role", "cardBody")
         self.text.setWordWrap(True)
         self.command = QLabel()
         self.command.setObjectName("guide-command")
+        self.command.setProperty("role", "mono")
         self.command.setWordWrap(True)
+        self.command.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         self.back_button = QPushButton("Back")
+        self.back_button.setProperty("variant", "ghost")
         self.back_button.clicked.connect(lambda: self.go(self._step - 1))
         self.next_button = QPushButton("Next")
         self.next_button.setObjectName("guide-next")
+        self.next_button.setProperty("variant", "primary")
         self.next_button.setDefault(True)
         self.next_button.clicked.connect(self._next)
 
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         buttons.addWidget(self.counter)
         buttons.addStretch()
         buttons.addWidget(self.back_button)
         buttons.addWidget(self.next_button)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(8)
         layout.addWidget(self.tour_picker)
+        layout.addSpacing(4)
         layout.addWidget(self.title)
-        layout.addWidget(self.text, 1)
+        layout.addWidget(self.text)
         layout.addWidget(self.command)
+        layout.addStretch(1)
         layout.addLayout(buttons)
         self.start(self.tour_id())
 
@@ -112,7 +123,11 @@ class GuideDialog(QDialog):
         self._target = widget
         if widget is not None:
             self._target_style = widget.styleSheet()
-            widget.setStyleSheet(self._target_style + _HIGHLIGHT.format(name=widget.objectName()))
+            palette = getattr(self._window, "_palette", None)
+            color = palette.accent if palette is not None else "#34d399"
+            widget.setStyleSheet(
+                self._target_style + _HIGHLIGHT.format(name=widget.objectName(), color=color)
+            )
 
     def done(self, result: int) -> None:
         self._highlight(None)

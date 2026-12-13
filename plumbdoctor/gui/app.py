@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
+from plumbnote_common.qt import load_fonts
 
 from plumbdoctor.gui.main_window import MainWindow
 from plumbdoctor.gui.theme import SETTINGS_APP, SETTINGS_ORG
@@ -45,8 +46,9 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(argv)
     app.setOrganizationName(SETTINGS_ORG)
     app.setApplicationName(SETTINGS_APP)
+    load_fonts()  # bundled Inter + JetBrains Mono (OFL): every OS renders the same type, no font scan
 
-    window = MainWindow()  # it reads the theme and applies the stylesheet
+    window = MainWindow()  # it reads the theme and styles the app before building its widgets
     window.show()
     window.start_update_check()  # background thread, at most once a day; never blocks startup
     # app.arguments(): Qt has already removed its own options such as -platform.

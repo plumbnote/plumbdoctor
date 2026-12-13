@@ -50,16 +50,17 @@ class CommandPaletteDialog(QDialog):
         self._filtered: list[CommandEntry] = []
         self._executed_id: str | None = None
 
-        self.setWindowTitle("Command Palette")
+        self.setWindowTitle("Command palette")
         self.setObjectName("command-palette")
         self.setModal(True)
         self.resize(520, 360)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(8)
 
         hint = QLabel("Type to filter commands. Enter runs one. Esc closes.", self)
+        hint.setProperty("role", "muted")
         layout.addWidget(hint)
 
         self.search_edit = QLineEdit(self)

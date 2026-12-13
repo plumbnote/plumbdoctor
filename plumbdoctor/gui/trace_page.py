@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeyEvent, QMouseEvent
@@ -13,14 +14,16 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
+from plumbnote_common.qt.widgets import Banner, EmptyState
 
+from plumbdoctor.gui.theme import restyle, set_icon
 from plumbdoctor.diagnose import diagnose, format_duration, format_findings
 from plumbdoctor.importers import FORMAT_LABELS
 from plumbdoctor.trace import load_document, redact, redact_trace
@@ -40,6 +43,53 @@ def plain_label(text: str = "", name: str = "") -> QLabel:
     if name:
         label.setObjectName(name)
     return label
+
+
+def section_title(text: str) -> QLabel:
+    """A section heading in the shared type scale."""
+    label = plain_label(text)
+    label.setProperty("role", "sectionTitle")
+    return label
+
+
+def page_header(title: str, subtitle: str) -> tuple[QHBoxLayout, QHBoxLayout]:
+    """Title and one line of help on the left; returns (header, actions) so a page adds its buttons."""
+    header = QHBoxLayout()
+    header.setSpacing(12)
+    text = QVBoxLayout()
+    text.setSpacing(2)
+    heading = QLabel(title)
+    heading.setProperty("role", "pageTitle")
+    help_line = plain_label(subtitle)
+    help_line.setProperty("role", "pageSubtitle")
+    text.addWidget(heading)
+    text.addWidget(help_line)
+    header.addLayout(text, 1)
+    actions = QHBoxLayout()
+    actions.setSpacing(8)
+    header.addLayout(actions)
+    return header, actions
+
+
+def error_banner(name: str) -> Banner:
+    """An inline error that stays until it is resolved. Its text can quote a file, so it is plain text."""
+    banner = Banner("danger")
+    banner.setObjectName(name)
+    banner.label.setTextFormat(Qt.TextFormat.PlainText)
+    banner.hide()
+    return banner
+
+
+def panel(*widgets: QWidget, stretch_last: bool = True) -> QFrame:
+    """A bordered surface holding a heading and its content."""
+    frame = QFrame()
+    frame.setProperty("panel", True)
+    box = QVBoxLayout(frame)
+    box.setContentsMargins(12, 12, 12, 12)
+    box.setSpacing(8)
+    for i, widget in enumerate(widgets):
+        box.addWidget(widget, 1 if stretch_last and i == len(widgets) - 1 else 0)
+    return frame
 
 
 def run_label(run: dict, index: int) -> str:
@@ -93,12 +143,15 @@ class TracePage(QWidget):
         self._trace_path = ""
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(24, 20, 24, 16)
         layout.setSpacing(12)
 
-        toolbar = QHBoxLayout()
-        self._open_btn = QPushButton("Open…")
+        header, toolbar = page_header(
+            "Trace", "The run step by step. The first broken handoff is marked in red."
+        )
+        self._open_btn = QPushButton("Open trace…")
         self._open_btn.setObjectName("open-trace")
+        self._open_btn.setProperty("variant", "primary")
         self._open_btn.setToolTip(
             "Open a failed run: PlumbDoctor steps, an n8n execution, an Airflow "
             "task-instance list, or an OpenAI-style tool-call transcript"
@@ -112,30 +165,46 @@ class TracePage(QWidget):
             "Load the bundled broken n8n run with its baseline and regression runs"
         )
         self._example_btn.clicked.connect(self.example_requested)
-        toolbar.addWidget(self._example_btn)
+        toolbar.insertWidget(0, self._example_btn)
+        set_icon(self._example_btn, "play", "#8d919b")
+        set_icon(self._open_btn, "folder-open", "#0b0c0f")
+        layout.addLayout(header)
 
-        self._path_label = plain_label(
-            "No trace loaded. Open a failed run, drop a .json or .jsonl file here, "
-            "or try the example."
+        self._error = error_banner("trace-error")
+        self._error.action_clicked.connect(self._open_file_dialog)
+        layout.addWidget(self._error)
+
+        self._empty = EmptyState(
+            "inbox", "No trace open",
+            "Open a failed run, drop a .json or .jsonl file here, or try the bundled example.",
+            "Open example",
         )
-        toolbar.addWidget(self._path_label, 1)
+        self._empty.setObjectName("trace-empty")
+        self._empty.action_clicked.connect(self.example_requested)
 
+        content = QWidget()
+        content_box = QVBoxLayout(content)
+        content_box.setContentsMargins(0, 0, 0, 0)
+        content_box.setSpacing(12)
+        file_row = QHBoxLayout()
+        self._path_label = plain_label(name="trace-path")
+        self._path_label.setProperty("role", "muted")
+        file_row.addWidget(self._path_label, 1)
         self._run_picker = QComboBox()
         self._run_picker.setObjectName("run-picker")
         self._run_picker.setVisible(False)
         self._run_picker.currentIndexChanged.connect(self._on_run_changed)
-        toolbar.addWidget(self._run_picker)
+        file_row.addWidget(self._run_picker)
+        content_box.addLayout(file_row)
 
-        layout.addLayout(toolbar)
+        self._status = error_banner("trace-status-banner")
+        self._status.label.setObjectName("trace-status")
+        content_box.addWidget(self._status)
 
         self.trace_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.trace_splitter.setObjectName("trace-splitter")
         self.trace_splitter.setChildrenCollapsible(False)
 
-        timeline_wrap = QWidget()
-        timeline_box = QVBoxLayout(timeline_wrap)
-        timeline_box.setContentsMargins(0, 0, 0, 0)
-        timeline_box.addWidget(plain_label("Execution timeline", "section-title"))
         self._timeline_scroll = QScrollArea()
         self._timeline_scroll.setWidgetResizable(True)
         self._timeline_host = QWidget()
@@ -144,36 +213,37 @@ class TracePage(QWidget):
         self._timeline_layout.setSpacing(4)
         self._timeline_layout.addStretch()
         self._timeline_scroll.setWidget(self._timeline_host)
-        timeline_box.addWidget(self._timeline_scroll, 1)
+        timeline_wrap = panel(section_title("Execution timeline"), self._timeline_scroll)
 
-        inspector_wrap = QWidget()
-        inspector_box = QVBoxLayout(inspector_wrap)
-        inspector_box.setContentsMargins(0, 0, 0, 0)
-        inspector_header = QHBoxLayout()
-        inspector_header.addWidget(plain_label("Inspector", "section-title"))
+        inspector_head = QWidget()
+        inspector_header = QHBoxLayout(inspector_head)
+        inspector_header.setContentsMargins(0, 0, 0, 0)
+        inspector_header.addWidget(section_title("Inspector"))
         inspector_header.addStretch()
         self._show_secrets = QCheckBox("Show secrets")
         self._show_secrets.setObjectName("show-secrets")
         self._show_secrets.setChecked(False)
         self._show_secrets.toggled.connect(self._refresh_inspector)
         inspector_header.addWidget(self._show_secrets)
-        inspector_box.addLayout(inspector_header)
 
         self._inspector_scroll = QScrollArea()
         self._inspector_scroll.setWidgetResizable(True)
         self._inspector_host = QWidget()
         self._inspector_layout = QVBoxLayout(self._inspector_host)
-        self._inspector_layout.setContentsMargins(8, 8, 8, 8)
+        self._inspector_layout.setContentsMargins(0, 0, 4, 0)
+        self._inspector_layout.setSpacing(6)
         self._inspector_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self._inspector_scroll.setWidget(self._inspector_host)
-        inspector_box.addWidget(self._inspector_scroll, 1)
 
         self.trace_splitter.addWidget(timeline_wrap)
-        self.trace_splitter.addWidget(inspector_wrap)
-        layout.addWidget(self.trace_splitter, 1)
+        self.trace_splitter.addWidget(panel(inspector_head, self._inspector_scroll))
+        self.trace_splitter.setHandleWidth(12)
+        content_box.addWidget(self.trace_splitter, 1)
 
-        self._status = plain_label(name="trace-status")
-        layout.addWidget(self._status)
+        self._body = QStackedWidget()
+        self._body.addWidget(self._empty)
+        self._body.addWidget(content)
+        layout.addWidget(self._body, 1)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
@@ -204,13 +274,17 @@ class TracePage(QWidget):
             self.open_path(path)
 
     def open_path(self, path: str) -> None:
-        """Load a file the user picked; a bad file shows a message, not a crash."""
+        """Load a file the user picked; a bad file shows an inline error, not a crash."""
         try:
             self.load_file(path)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(
-                self, "PlumbDoctor", f"Could not open this trace.\n\n{exc}"
+            self._error.show_message(
+                "danger", f"Could not open {Path(path).name}: {exc}", "Choose another file"
             )
+
+    def error_text(self) -> str:
+        """The inline error shown, or "" (for tests)."""
+        return self._error.label.text() if self._error.isVisibleTo(self) else ""
 
     def load_file(self, path: str) -> None:
         """Load a trace from disk and refresh the UI. Raises on a bad file."""
@@ -222,7 +296,10 @@ class TracePage(QWidget):
         self._populate_run_picker()
         self._apply_run(self._run_index)
         label = FORMAT_LABELS.get(runs[0].get("source"), "PlumbDoctor steps")
-        self._path_label.setText(f"{path}  ·  {label}")
+        self._path_label.setText(f"{Path(path).name}  ·  {label}")
+        self._path_label.setToolTip(path)
+        self._error.hide()
+        self._body.setCurrentIndex(1)
 
     def _populate_run_picker(self) -> None:
         self._run_picker.blockSignals(True)
@@ -275,6 +352,11 @@ class TracePage(QWidget):
 
     def _on_step_selected(self, step_index: int) -> None:
         self._selected_step_index = step_index
+        for i in range(self._timeline_layout.count()):
+            row = self._timeline_layout.itemAt(i).widget()
+            if isinstance(row, _TimelineRow):
+                row.setProperty("selected", row._step_index == step_index)
+                restyle(row)
         self._refresh_inspector()
 
     def _clear_layout(self, layout: QVBoxLayout) -> None:
@@ -300,6 +382,7 @@ class TracePage(QWidget):
             row = _TimelineRow(index)
             is_broken = not diagnosis.get("ok") and index == broken_idx
             row.setObjectName("broken-step" if is_broken else "timeline-row")
+            row.setProperty("selected", index == self._selected_step_index)
             row.clicked.connect(self._on_step_selected)
 
             status = step.get("status") or ""
@@ -310,7 +393,8 @@ class TracePage(QWidget):
             )
 
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(8, 6, 8, 6)
+            row_layout.setContentsMargins(10, 8, 10, 8)
+            row_layout.setSpacing(10)
 
             number = plain_label(f"{index + 1}", "step-number")
             number.setFixedWidth(22)
@@ -331,9 +415,13 @@ class TracePage(QWidget):
             if step.get("status"):
                 status = step["status"]
                 chip = plain_label(
-                    status.upper() if status == "failed" else status, "step-status"
+                    {"ok": "OK", "failed": "Failed"}.get(status, status), "step-status"
                 )
                 chip.setProperty("status", status if status in ("ok", "failed") else "other")
+                chip.setProperty("badge", True)
+                chip.setProperty(
+                    "badgeTone", {"ok": "success", "failed": "danger"}.get(status, "neutral")
+                )
                 chip.setWordWrap(False)
                 row_layout.addWidget(chip)
             if step.get("duration_ms") is not None:
@@ -355,6 +443,8 @@ class TracePage(QWidget):
     def _add_line(self, text: str, name: str = "") -> None:
         line = plain_label(text, name)
         line.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        if name == "input-line":
+            line.setProperty("role", "mono")
         self._inspector_layout.addWidget(line)
 
     def _refresh_inspector(self) -> None:
@@ -382,6 +472,7 @@ class TracePage(QWidget):
                     finding,
                     "finding-confirmed" if finding.startswith("[CONFIRMED]") else "finding-inferred",
                 )
+            self._inspector_layout.addSpacing(6)
 
         facts = [f"Status: {step['status']}"] if step.get("status") else []
         if step.get("started_at"):
@@ -400,9 +491,9 @@ class TracePage(QWidget):
         self._add_line("Observed keys: " + (", ".join(inputs) if inputs else "(none)"))
 
         if inputs:
-            self._add_line("Inputs:")
+            self._add_line("Inputs:", "inspector-heading")
             for key, value in sorted(inputs.items()):
-                self._add_line(f"  {key}: {self._format_value(value)}")
+                self._add_line(f"  {key}: {self._format_value(value)}", "input-line")
         else:
             self._add_line("Inputs: (none)")
 
@@ -415,12 +506,13 @@ class TracePage(QWidget):
     def _refresh_status(self) -> None:
         d = self._diagnosis
         if not d:
-            self._status.setText("")
+            self._status.hide()
             return
         d = redact(d)
         warnings = "".join(f" Warning: {text}" for text in d.get("warnings") or [])
         if d.get("ok"):
-            self._status.setText("No broken handoff detected." + warnings)
+            self._status.show_message("warning" if warnings else "success",
+                                      "No broken handoff detected." + warnings)
             return
         if d.get("missing_field") is not None:
             text = (
@@ -433,8 +525,8 @@ class TracePage(QWidget):
                 f"First failure at step {d['step_index'] + 1} “{d.get('step_name')}”: "
                 "the tool recorded an error and no earlier input is missing."
             )
-        self._status.setText(
-            text + " See Evidence for what is confirmed and what is inferred." + warnings
+        self._status.show_message(
+            "danger", text + " See Evidence for what is confirmed and what is inferred." + warnings
         )
 
     def inspector_text(self) -> str:

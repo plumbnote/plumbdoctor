@@ -21,6 +21,10 @@ jobs:
         with:
           python-version: "3.11"
 
+      # TODO: pin "plumbnote-common[qt]==0.2.0" from PyPI once 0.2.0 is published; until then it
+      # comes from the design-system branch on GitHub.
+      - name: Install plumbnote-common (design system)
+        run: python -m pip install "plumbnote-common[qt] @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
       # [ai] brings keyring, so the frozen app can read the key the README documents.
       - name: Install the app and build tools
         run: pip install -e ".[gui,dev,ai]" build
