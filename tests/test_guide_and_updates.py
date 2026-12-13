@@ -196,6 +196,35 @@ def test_app_checks_in_the_background_once_a_day(window):
     assert len(calls) == 1
 
 
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+def test_an_answer_after_the_window_is_gone_touches_no_qt_object(tmp_path, monkeypatch):
+    """A quick quit while the check waits on GitHub must not crash (it did on CI: exit -11)."""
+    import threading
+
+    from shiboken6 import Shiboken
+
+    monkeypatch.delenv(updater.ENV_OFF, raising=False)
+    app = QApplication.instance() or QApplication([])
+    settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    win = MainWindow(settings=settings, providers_path=tmp_path / "providers.json",
+                     settings_path=tmp_path / "settings.json")
+    release, threads = threading.Event(), []
+    real = updater.check_in_background
+    monkeypatch.setattr(updater, "check_in_background",
+                        lambda cb, **kw: threads.append(real(cb, **kw)) or threads[-1])
+
+    def slow_fetch():
+        release.wait(5)
+        return "9.0.0", "https://github.com/plumbnote/plumbdoctor/releases/tag/v9.0.0"
+    assert win.start_update_check(fetch=slow_fetch) is True
+    win.close()
+    Shiboken.delete(win)  # the C++ window is gone, as at interpreter shutdown
+    release.set()
+    threads[0].join(5)
+    assert not threads[0].is_alive()
+    app.processEvents()
+
 def test_app_update_check_can_be_turned_off(window, monkeypatch):
     def fail():
         raise AssertionError("must not be called")
