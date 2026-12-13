@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbdoctor/main/install.
 Or with pipx:
 
 ```sh
-pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.0.tar.gz"
+pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.1.tar.gz"
 ```
 
 ## First run
@@ -197,7 +197,7 @@ They need Python 3.11+, never ask for admin rights or `sudo`, and never run a do
 On Windows, whichever of the three it uses, the installer adds a per-user **PlumbDoctor** Start
 Menu shortcut with the app icon, so Windows search finds the app (`-NoShortcut` skips it).
 
-By default the installers install the `v1.3.0` release, as described here. Pick another branch
+By default the installers install the `v1.3.1` release, as described here. Pick another branch
 or tag with `PLUMBDOCTOR_REF=main` (or `-Ref main` when you run the `.ps1` file directly).
 Read either script before piping it to a shell if you prefer. They are short.
 
@@ -207,8 +207,8 @@ Read either script before piping it to a shell if you prefer. They are short.
 **With pipx or uv directly:**
 
 ```sh
-pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.0.tar.gz"
-uv tool install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.0.tar.gz"
+pipx install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.1.tar.gz"
+uv tool install "plumbdoctor[gui] @ https://github.com/plumbnote/plumbdoctor/archive/v1.3.1.tar.gz"
 ```
 
 **Windows app, no Python needed:** download `plumbdoctor-windows-x64.zip` from the
