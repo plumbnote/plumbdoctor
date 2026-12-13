@@ -33,7 +33,7 @@ def test_1_problem_found():
 def test_2_usage_or_input_error(argv, capsys):
     assert main(argv) == 2
     err = capsys.readouterr().err
-    assert err.startswith("error:") and "Traceback" not in err
+    assert err.startswith("plumbdoctor: error:") and "Traceback" not in err
 
 
 def test_2_empty_trace(tmp_path, capsys):

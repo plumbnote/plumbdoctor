@@ -1,5 +1,6 @@
 """Command-line interface for PlumbDoctor."""
 
+import difflib
 import errno
 import json
 import os
@@ -20,6 +21,7 @@ Find the first broken handoff in an automation workflow run.
 
 commands:
   demo [--out PATH]                              run the bundled broken n8n example end to end
+  examples                                       list the bundled sample traces, with commands to try
   import TRACE [--out PATH]                      print or write the redacted trace
   timeline TRACE                                 list the steps in execution order
   diagnose TRACE [--baseline PATH] [--format text|json]
@@ -45,7 +47,17 @@ exit codes (shared by all Plumb apps):
        empty (no steps) or corrupt file (the message says which)
   3    runtime error you did not cause: a write failed (disk full, ...) or an
        unexpected internal error
-  130  interrupted (Ctrl+C)
+  130  interrupted (Ctrl-C)
+
+examples:
+  plumbdoctor demo                               see the whole journey first, no files needed
+  plumbdoctor examples                           sample n8n, Airflow and tool-call traces to try
+  plumbdoctor diagnose run.json                  find the first broken step (exit 1 if broken)
+  plumbdoctor diagnose run.json --baseline good.json
+                                                 compare with a run that worked
+  plumbdoctor verify run.json --map contact_email=email --regression older-runs.json
+                                                 check a fix on the failed run and older runs
+  plumbdoctor report run.json --map contact_email=email --out report.html
 
 Nothing is sent anywhere and no workflow is re-run: verify applies the mapping
 to a copy of the recorded step inputs.
@@ -57,6 +69,9 @@ to a copy of the recorded step inputs.
 Desktop app: plumbdoctor-gui"""
 
 EXAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "examples")
+
+
+_TRY_EXAMPLES = "'plumbdoctor examples' lists sample traces to try"
 
 
 class _Usage(Exception):
@@ -72,12 +87,13 @@ def _options(args, spec, trace=True):
     path = None
     if trace:
         if not args or args[0].startswith("--"):
-            raise _Usage("missing TRACE argument")
+            raise _Usage("missing TRACE argument: give the path of a run export "
+                         f"(no trace yet? {_TRY_EXAMPLES})")
         path, args = args[0], args[1:]
     values = {name: [] for name in spec}
     for i in range(0, len(args), 2):
         if args[i] not in spec:
-            raise _Usage(f"unknown argument: {args[i]}")
+            raise _Usage(f"unknown argument: {args[i]} (see 'plumbdoctor --help')")
         if i + 1 >= len(args):
             raise _Usage(f"{args[i]} requires {spec[args[i]]}")
         values[args[i]].append(args[i + 1])
@@ -162,7 +178,7 @@ def _classify(e):
     if isinstance(e, _RuntimeFailure):
         return 3, str(e)
     if isinstance(e, FileNotFoundError):
-        return 2, f"file not found: {e.filename}"
+        return 2, f"file not found: {e.filename} (check the path; {_TRY_EXAMPLES})"
     if isinstance(e, OSError) and e.filename is not None:
         return 2, f"cannot open {e.filename}: {e.strerror}"
     if isinstance(e, json.JSONDecodeError):
@@ -190,7 +206,7 @@ def main(argv=None):
         return 130
     except OSError as e:
         if not _pipe_closed(e):
-            print(f"error: cannot write the output: {e}", file=sys.stderr)
+            print(f"plumbdoctor: error: cannot write the output: {e}", file=sys.stderr)
             return 3
         # Whoever read our output went away (| head). Point stdout at devnull
         # so the interpreter's final flush does not fail again.
@@ -207,7 +223,7 @@ def _pipe_closed(e):
 
 def _run(argv, debug):
     if not argv:
-        print("error: no command given", file=sys.stderr)
+        print("plumbdoctor: error: no command given", file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 2
 
@@ -222,7 +238,10 @@ def _run(argv, debug):
 
     handler = COMMANDS.get(command)
     if handler is None:
-        print(f"error: unknown command: {command}", file=sys.stderr)
+        close = difflib.get_close_matches(command, COMMANDS, n=1)
+        hint = f"did you mean '{close[0]}'? " if close else ""
+        print(f"plumbdoctor: error: unknown command: {command} ({hint}see 'plumbdoctor --help')",
+              file=sys.stderr)
         return 2
 
     # Trace files are untrusted input: every way they can be bad ends here as
@@ -236,7 +255,7 @@ def _run(argv, debug):
         code, message = _classify(e)
         if debug:
             traceback.print_exc()
-        print(f"error: {message}", file=sys.stderr)
+        print(f"plumbdoctor: error: {message}", file=sys.stderr)
         return code
 
 
@@ -387,8 +406,28 @@ def cmd_demo(args):
     return 0 if result["passed"] else 1
 
 
+def cmd_examples(args):
+    """List the bundled sample traces with a command to try on each."""
+    _options(args, {}, trace=False)
+    names = sorted(n for n in os.listdir(EXAMPLES) if n.endswith(".json"))
+    print("Bundled sample traces (synthetic data, nothing leaves this machine):\n")
+    width = max(map(len, names))
+    for name in names:
+        runs = load_document(os.path.join(EXAMPLES, name))
+        label = FORMAT_LABELS.get(runs[0].get("source"), "PlumbDoctor steps")
+        count = f"{len(runs)} runs" if len(runs) > 1 else "1 run"
+        print(f"  {name:<{width}}  {label}, {count}")
+    print(f"\nFolder: {EXAMPLES}\n\nTry:")
+    for name in names:
+        if name.endswith("-failed.json"):
+            print(f'  plumbdoctor diagnose "{os.path.join(EXAMPLES, name)}"')
+    print("  plumbdoctor demo   (the n8n run end to end: diagnose, repair, verify, report)")
+    return 0
+
+
 COMMANDS = {
     "demo": cmd_demo,
+    "examples": cmd_examples,
     "import": cmd_import,
     "timeline": cmd_timeline,
     "diagnose": cmd_diagnose,

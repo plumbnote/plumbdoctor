@@ -23,7 +23,7 @@ runs** before you touch production.
 > Windows zip on the Releases page is v1.1.0. The install commands below install `main`.
 > Items marked *(1.2.0)* below are in `main` only.
 
-[Try the demo](#try-it-in-one-command) · [Install](#install-one-line) · [What it reads](#what-it-reads) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
+[Try the demo](#try-it-in-one-command-120) · [Install](#install-one-line) · [What it reads](#what-it-reads-importers-120) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) · [Limits](#what-it-does-not-do) · [AI hook](#optional-ai-hook-plumbcenter-providers) · [FAQ](#faq)
 
 ![PlumbDoctor desktop app: the broken step highlighted in the execution timeline](docs/screenshots/trace.png)
 
@@ -93,6 +93,10 @@ Simulation only: the mapping was applied to a copy of the recorded step inputs. 
 ```
 
 In the desktop app the same journey is one click: **Open example** on the Trace page.
+
+Then try the other importers: `plumbdoctor examples` lists the bundled sample traces (n8n,
+Airflow, an agent tool-call transcript) and prints a ready `plumbdoctor diagnose` command for
+each failed run.
 
 ## What it reads *(importers: 1.2.0)*
 
@@ -241,6 +245,7 @@ Window size and splitter positions are remembered between sessions.
 
 ```sh
 plumbdoctor demo     [--out PATH]
+plumbdoctor examples
 plumbdoctor import   TRACE [--out PATH]
 plumbdoctor timeline TRACE
 plumbdoctor diagnose TRACE [--baseline PATH [--baseline-run N]] [--format text|json]
@@ -250,6 +255,7 @@ plumbdoctor --help | --version
 ```
 
 - `demo` runs the bundled n8n example end to end.
+- `examples` lists the bundled sample traces with their format and a command to try on each.
 - `import` converts a supported export to the step format and prints it redacted (`--out` writes it).
 - `timeline` lists the steps in execution order with status and duration.
 - `diagnose` prints the failure report, or JSON with `--format json`. Exit `1` when broken.
@@ -258,7 +264,7 @@ plumbdoctor --help | --version
   Exit `1` when rejected, or when some regression runs could not be checked (not verified).
 - `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
 - `--run N` picks a run in a file that holds several (default: the first).
-- `--help` works after any command. `--debug` (or `PLUMB_DEBUG=1`) prints the traceback behind
+- `--help` works after any command and ends with worked examples. `--debug` (or `PLUMB_DEBUG=1`) prints the traceback behind
   an error.
 
 ### Exit codes
@@ -268,7 +274,7 @@ The same table in every Plumb app:
 | Code | Meaning |
 |---|---|
 | 0 | Success; nothing wrong found |
-| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied or held |
+| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied |
 | 2 | Usage, configuration or input error (bad flags, bad config file, unreadable/invalid/empty input) |
 | 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
 | 130 | Interrupted (Ctrl-C) |
@@ -285,10 +291,12 @@ In PlumbDoctor:
 - `3`: writing a report failed for a reason other than the path (for example a full disk),
   the output pipe closed, an unexpected internal error, or `plumbdoctor-gui` without the `gui`
   extra (PySide6 missing) or unable to start.
-- `130`: interrupted with Ctrl+C.
+- `130`: interrupted with Ctrl-C.
 
-Errors are one `error:` line on stderr, never a traceback, unless you pass `--debug` or set
-`PLUMB_DEBUG=1`.
+Errors are one `plumbdoctor: error:` line on stderr, never a traceback, unless you pass `--debug` or set
+`PLUMB_DEBUG=1`. The line says what to do next where it can: a mistyped command suggests the
+closest one, and a missing or unrecognised trace points to `plumbdoctor examples` or lists the
+supported formats.
 
 The CLI uses only the Python standard library, so installing without the `[gui]` extra stays
 dependency-free for servers and CI.
@@ -378,7 +386,7 @@ receives the redacted diagnosis (which includes the recorded error text).
 
 **Which automation tools does it support?** n8n executions, Airflow task-instance lists (states
 only) and OpenAI-style tool-call transcripts are read directly. Anything else needs converting to
-the small step format above. See [What it reads](#what-it-reads).
+the small step format above. See [What it reads](#what-it-reads-importers-120).
 
 **Does "Repair verified" mean my workflow is fixed?** No. It means the mapping fills the missing
 input in the recorded runs you gave it. You still make the change in your tool and run it.
