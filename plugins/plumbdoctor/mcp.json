@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "plumbdoctor": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "plumbdoctor@1.2.0",
+        "mcp"
+      ]
+    }
+  }
+}

@@ -22,6 +22,10 @@ fix on copies of recorded runs. Everything runs locally; nothing is re-run or se
   (paths of older runs), `baseline`, `run`, `baseline_run`. Use after diagnosing, to check the
   top candidate before recommending it. The first line is `Verdict: verified`, `not verified`
   or `rejected`.
+- `get_reference` - `topic` (`guide`, `workflow`, `trace-schema` or `example` with `example`
+  set to a file name from `list_examples`). The same text as the `plumbdoctor://` resources
+  (guide, this workflow, the trace JSON Schema, the bundled examples), for tools-only clients.
+  The server also offers prompts: `diagnose_failed_run`, `check_a_fix`, `try_an_example`.
 
 Typical flow: `diagnose_run` (with a baseline if the user has a good run) -> take the highest
 candidate -> `verify_mapping` with any older runs -> report the verdict and the findings.
@@ -34,7 +38,10 @@ candidate -> `verify_mapping` with any older runs -> report the verdict and the 
 - `plumbdoctor verify run.json --map contact_email=email --regression older.json` - exit 0
   only when the repair is verified.
 - `plumbdoctor report run.json --map contact_email=email --out report.html` - a report file.
+- `plumbdoctor diagnose run.json --format junit --out junit.xml` - one JUnit test case per
+  finding (also `markdown`, `html`, `json`).
 - `plumbdoctor demo` - the whole journey on a bundled n8n run.
+- `plumbdoctor guide` - step-by-step tours of the app.
 
 ## Rules for the agent
 

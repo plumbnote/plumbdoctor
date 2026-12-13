@@ -35,6 +35,7 @@ _EXPORTS = {  # format -> (default file name, file dialog filter)
     "JSON": ("plumbdoctor-report.json", "JSON (*.json)"),
     "Markdown": ("plumbdoctor-report.md", "Markdown (*.md *.markdown)"),
     "HTML": ("plumbdoctor-report.html", "HTML (*.html *.htm)"),
+    "JUnit": ("plumbdoctor-junit.xml", "JUnit XML (*.xml)"),
 }
 
 
@@ -329,7 +330,7 @@ class RepairPage(QWidget):
             )
 
     def export_dialog(self, fmt: str) -> None:
-        """Ask where to save a JSON, Markdown or HTML report, then write it."""
+        """Ask where to save a JSON, Markdown, HTML or JUnit report, then write it."""
         name, file_filter = _EXPORTS[fmt]
         path, _ = QFileDialog.getSaveFileName(self, f"Export {fmt} report", name, file_filter)
         if path:

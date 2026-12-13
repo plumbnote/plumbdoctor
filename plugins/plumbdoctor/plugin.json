@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "plumbdoctor",
+  "version": "1.2.0",
+  "description": "Find the first broken handoff in a failed n8n, Airflow or agent tool-call run and check a field-mapping fix on recorded runs. Local and read-only.",
+  "author": { "name": "Nikolas Stepan / Plumbnote" }
+}

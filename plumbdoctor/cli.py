@@ -12,7 +12,7 @@ from importlib.util import find_spec
 from .diagnose import diagnose, format_diagnosis, format_timeline
 from .importers import FORMAT_LABELS
 from .repair import format_verify, verify
-from .report import write_report
+from .report import FORMATS, format_for, render_report, write_report
 from .trace import (
     EmptyTraceError, check_steps, dump_trace, load_document, redact, redact_trace,
 )
@@ -26,12 +26,16 @@ commands:
   examples                                       list the bundled sample traces, with commands to try
   import TRACE [--out PATH]                      print or write the redacted trace
   timeline TRACE                                 list the steps in execution order
-  diagnose TRACE [--baseline PATH] [--format text|json]
-                                                 report the first broken step
+  diagnose TRACE [--baseline PATH] [--format text|json|markdown|html|junit] [--out PATH]
+                                                 report the first broken step (JUnit: one test
+                                                 case per finding)
   verify TRACE --map SOURCE=TARGET [--map ...] [--baseline PATH] [--regression PATH ...]
                                                  simulate a mapping on recorded runs (exit 1 if rejected or not verified)
-  report TRACE --out PATH [--baseline PATH] [--map SOURCE=TARGET ...] [--regression PATH ...]
-                                                 write a .json, .md or .html report
+  report TRACE --out PATH [--format json|markdown|html|junit] [--baseline PATH]
+         [--map SOURCE=TARGET ...] [--regression PATH ...]
+                                                 write a report; without --format the extension
+                                                 picks it: .json, .md, .html or .xml (JUnit)
+  guide [TOUR]                                   step-by-step tours of the app (no TOUR: list them)
   mcp                                            run the MCP server (stdio) for Claude, Cursor, VS Code, ...
   mcp setup [--client CLIENT] [--print]          connect an AI client: claude-desktop, cursor, gemini,
                                                  claude-code, codex, opencode, vscode (no --client: list them)
@@ -64,6 +68,8 @@ examples:
   plumbdoctor verify run.json --map contact_email=email --regression older-runs.json
                                                  check a fix on the failed run and older runs
   plumbdoctor report run.json --map contact_email=email --out report.html
+  plumbdoctor diagnose run.json --format junit --out junit.xml
+                                                 one JUnit test case per finding, for CI
   plumbdoctor mcp setup --client claude-desktop  use PlumbDoctor from Claude Desktop
 
 Nothing is sent anywhere and no workflow is re-run: verify applies the mapping
@@ -297,21 +303,38 @@ def cmd_timeline(args):
     return 0
 
 
+_DIAGNOSE_FORMATS = ("text", "json", "markdown", "html", "junit")
+
+
 def cmd_diagnose(args):
     path, opts = _options(args, {
         "--baseline": "a PATH", "--baseline-run": "a number",
-        "--format": "a value", "--run": "a number",
+        "--format": "a value", "--run": "a number", "--out": "a PATH",
     })
-    fmt = _one(opts, "--format", "text")
-    if fmt not in ("text", "json"):
-        raise _Usage("--format must be 'text' or 'json'")
+    out = _one(opts, "--out")
+    fmt = _one(opts, "--format") or (out and format_for(out)) or "text"
+    if fmt not in _DIAGNOSE_FORMATS:
+        raise _Usage(f"--format must be one of: {', '.join(_DIAGNOSE_FORMATS)}")
+    if out is not None:
+        _output(out, path, _one(opts, "--baseline"))
     diagnosis = diagnose(_load(path, _one(opts, "--run")), _baseline(opts))
     # Step names and error text come from the trace: mask secrets before printing.
     shown = redact(diagnosis)
     if fmt == "json":
-        sys.stdout.write(json.dumps(shown, indent=2, ensure_ascii=False) + "\n")
+        text = json.dumps(shown, indent=2, ensure_ascii=False) + "\n"
+    elif fmt == "text":
+        text = format_diagnosis(shown)
     else:
-        sys.stdout.write(format_diagnosis(shown))
+        text = render_report({"trace_path": path, "baseline_path": _one(opts, "--baseline") or "",
+                              "diagnosis": diagnosis, "mapping": [], "verify": None, "ai": None}, fmt)
+    if out is None:
+        sys.stdout.write(text)
+    else:
+        def write():
+            with open(out, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        _write(out, write)
+        print(f"Diagnosis written to {out}", file=sys.stderr)
     return 0 if diagnosis["ok"] else 1
 
 
@@ -345,10 +368,13 @@ def cmd_verify(args):
 
 
 def cmd_report(args):
-    path, opts = _options(args, dict(_VERIFY_OPTIONS, **{"--out": "a PATH"}))
+    path, opts = _options(args, dict(_VERIFY_OPTIONS, **{"--out": "a PATH", "--format": "a value"}))
     out = _one(opts, "--out")
     if out is None:
         raise _Usage("report requires --out PATH")
+    fmt = _one(opts, "--format")
+    if fmt is not None and fmt not in FORMATS:
+        raise _Usage(f"--format must be one of: {', '.join(FORMATS)}")
     if opts["--regression"] and not opts["--map"]:
         raise _Usage("--regression needs --map SOURCE=TARGET: regression runs check a mapping")
     baseline_path = _one(opts, "--baseline")
@@ -362,7 +388,7 @@ def cmd_report(args):
         "verify": _verify(failed, baseline, regressions, opts) if opts["--map"] else None,
         "ai": None,
     }
-    _write(out, lambda: write_report(payload, out))
+    _write(out, lambda: write_report(payload, out, fmt))
     print(f"Report written to {out}")
     return 0
 
@@ -450,6 +476,18 @@ def cmd_examples(args):
     return 0
 
 
+def cmd_guide(args):
+    """guide [TOUR]: the same step-by-step tours as the desktop app's ? key."""
+    from .guide import TOURS, overview, tour_text
+    if not args:
+        sys.stdout.write(overview())
+        return 0
+    if len(args) != 1 or args[0] not in TOURS:
+        raise _Usage(f"unknown tour: {' '.join(args)} (tours: {', '.join(TOURS)})")
+    sys.stdout.write(tour_text(args[0]))
+    return 0
+
+
 def cmd_mcp(args):
     from .mcp import command
     return command(args)
@@ -468,6 +506,7 @@ COMMANDS = {
     "diagnose": cmd_diagnose,
     "verify": cmd_verify,
     "report": cmd_report,
+    "guide": cmd_guide,
     "mcp": cmd_mcp,
     "skill": cmd_skill,
 }

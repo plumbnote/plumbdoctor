@@ -37,7 +37,7 @@ Changelog = "https://github.com/plumbnote/plumbdoctor/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 gui = ["PySide6-Essentials>=6.7"]
 ai = ["keyring>=24"]
-dev = ["pytest>=8", "pytest-qt>=4.4", "pyinstaller>=6"]
+dev = ["pytest>=8", "pytest-qt>=4.4", "pyinstaller>=6", "markdown>=3.5"]
 
 [project.scripts]
 plumbdoctor = "plumbdoctor.cli:main"
@@ -52,7 +52,7 @@ version = { attr = "plumbdoctor.__version__" }
 include = ["plumbdoctor*"]
 
 [tool.setuptools.package-data]
-plumbdoctor = ["examples/*.json", "skill/SKILL.md"]
+plumbdoctor = ["examples/*.json", "skill/SKILL.md", "reference/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

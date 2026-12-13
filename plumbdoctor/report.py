@@ -1,7 +1,8 @@
-"""Export a diagnosis session as a JSON, Markdown, or HTML report."""
+"""Export a diagnosis session as a JSON, Markdown, HTML or JUnit XML report."""
 
 import html
 import json
+from xml.sax.saxutils import quoteattr
 
 from .repair import regression_verdict, unchecked_count, verdict_word, verify_notes
 from .trace import redact
@@ -175,8 +176,80 @@ def _html(report):
     return "\n".join(parts) + "\n"
 
 
+def _xml_chars(value):
+    """Text without the characters XML 1.0 cannot hold (control bytes)."""
+    return "".join(c for c in str(value) if c in "\t\n\r" or ord(c) >= 0x20)
+
+
+def _xml_text(value):
+    return html.escape(_xml_chars(value), quote=False)
+
+
+def _xml_attr(value):
+    return quoteattr(_xml_chars(value))
+
+
+def _junit(report):
+    """JUnit XML: one test case per diagnosis finding, plus one for the verification if run.
+
+    A run with no broken handoff is one passing case. Every finding of a broken run is a
+    failure, typed CONFIRMED or INFERRED, so CI shows the evidence one line per finding.
+    """
+    diagnosis = report["diagnosis"] or {}
+    suite = report["trace_path"] or "trace"
+    cases = []  # (name, failure type or None, message)
+    findings = diagnosis.get("findings") or []
+    if diagnosis.get("ok"):
+        cases.append(("No broken handoff", None, ""))
+    elif not findings:
+        cases.append((f"Broken step: {diagnosis.get('step_name')}", "BROKEN", "broken handoff"))
+    for number, finding in enumerate(findings, 1):
+        level = str(finding.get("level")).upper()
+        text = " ".join(str(finding.get("text")).split())
+        short = text if len(text) <= 100 else text[:99] + "\u2026"
+        cases.append((f"Finding {number} [{level}]: {short}", level, text))
+    result = report["verify"]
+    if result:
+        mapping = ", ".join("{} -> {}".format(*_mapping_pair(m)) for m in report["mapping"] or [])
+        word = verdict_word(result)
+        failed = None if result.get("passed") else "REPAIR"
+        cases.append((f"Repair {mapping}: {word}", failed, "; ".join(
+            text for kind, text in _verify_lines(result) if kind == "li") or word))
+    failures = sum(1 for _, kind, _ in cases if kind)
+    out = ['<?xml version="1.0" encoding="UTF-8"?>',
+           f'<testsuites name="plumbdoctor" tests="{len(cases)}" failures="{failures}">',
+           f'  <testsuite name={_xml_attr(suite)} tests="{len(cases)}" '
+           f'failures="{failures}" errors="0" skipped="0">']
+    classname = _xml_attr(f"plumbdoctor.{diagnosis.get('step_name') or 'run'}")
+    for name, kind, message in cases:
+        head = f'    <testcase classname={classname} name={_xml_attr(name)}'
+        if kind is None:
+            out.append(head + "/>")
+        else:
+            out += [head + ">",
+                    f'      <failure type="{kind}" message={_xml_attr(message)}>'
+                    f"{_xml_text(message)}</failure>",
+                    "    </testcase>"]
+    warnings = diagnosis.get("warnings") or []
+    if warnings:
+        out.append(f"    <system-out>{_xml_text(chr(10).join(warnings))}</system-out>")
+    out += ["  </testsuite>", "</testsuites>"]
+    return "\n".join(out) + "\n"
+
+
+FORMATS = ("json", "markdown", "html", "junit")
+_EXTENSIONS = {".json": "json", ".md": "markdown", ".markdown": "markdown",
+               ".html": "html", ".htm": "html", ".xml": "junit"}
+
+
+def format_for(path):
+    """The report format a file name asks for, or None."""
+    lower = str(path).lower()
+    return next((fmt for ext, fmt in _EXTENSIONS.items() if lower.endswith(ext)), None)
+
+
 def render_report(payload, fmt):
-    """Render payload as 'json', 'markdown', or 'html' text ending in one newline.
+    """Render payload as 'json', 'markdown', 'html' or 'junit' text ending in one newline.
 
     Reads the keys trace_path, baseline_path, diagnosis, mapping, verify, ai.
     """
@@ -189,20 +262,17 @@ def render_report(payload, fmt):
         return _markdown(cleaned)
     if fmt == "html":
         return _html(cleaned)
-    raise ValueError("report format must be 'json', 'markdown', or 'html'")
+    if fmt == "junit":
+        return _junit(cleaned)
+    raise ValueError("report format must be 'json', 'markdown', 'html' or 'junit'")
 
 
-def write_report(payload, path):
-    """Write a UTF-8 report. The extension picks the format: .json, .md or .html."""
-    lower = str(path).lower()
-    if lower.endswith((".md", ".markdown")):
-        fmt = "markdown"
-    elif lower.endswith((".html", ".htm")):
-        fmt = "html"
-    elif lower.endswith(".json"):
-        fmt = "json"
-    else:
-        raise ValueError("report file name must end in .json, .md or .html")
+def write_report(payload, path, fmt=None):
+    """Write a UTF-8 report. Without fmt the extension picks it: .json, .md, .html or .xml (JUnit)."""
+    fmt = fmt or format_for(path)
+    if fmt is None:
+        raise ValueError("report file name must end in .json, .md, .html or .xml (JUnit), "
+                         "or give --format")
     text = render_report(payload, fmt)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)

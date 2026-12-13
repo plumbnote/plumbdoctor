@@ -1,8 +1,15 @@
 # PlumbDoctor
 
+<!-- mcp-name: io.github.plumbnote/plumbdoctor -->
+
 PlumbDoctor finds the first broken handoff in a failed automation run (n8n, Airflow, agent
 tool calls or its own step format) and checks a field-mapping fix on recorded runs, all on
 your machine.
+
+**[Docs website](https://plumbnote.github.io/plumbdoctor/)** ·
+[Quickstart](docs/QUICKSTART.md) · [Connect your agent](docs/CONNECT_YOUR_AGENT.md) ·
+[Claude Code plugin](plugins/plumbdoctor/) · [GitHub Action](docs/GITHUB_ACTION.md) ·
+[Examples](examples/) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Privacy](docs/PRIVACY.md)
 
 ## Install
 
@@ -63,12 +70,23 @@ command; `plumbdoctor mcp setup` alone lists them all and changes nothing:
 
 Add `--print` to see the JSON without writing it. Restart the client afterwards.
 
+Claude Code users can install the plugin (MCP server and skill) in one step:
+
+```text
+/plugin install plumbdoctor --marketplace plumbnote/plumbdoctor
+```
+
 Tools (all read-only, nothing leaves your machine, no AI provider is called):
 
 - `diagnose_run`: the first broken step, CONFIRMED vs INFERRED findings and mapping candidates.
 - `show_timeline`: the steps of a run in order, with status and duration.
 - `list_examples`: the bundled sample traces with their paths, to try it with no file of your own.
 - `verify_mapping`: simulate `SOURCE=TARGET` mappings on the failed run and older runs; verified or not.
+- `get_reference`: the guide, the agent workflow, the trace JSON Schema or an example, as text.
+
+The server also offers resources (`plumbdoctor://docs/guide`, `plumbdoctor://schema/trace`,
+`plumbdoctor://examples/{name}`, ...) and prompts (`diagnose_failed_run`, `check_a_fix`,
+`try_an_example`). Details: [Connect your agent](docs/CONNECT_YOUR_AGENT.md).
 
 Skill: `plumbdoctor skill install` puts the PlumbDoctor skill in `~/.claude/skills` for Claude
 Code; for Claude.ai or Claude Desktop, zip the folder holding the file that `plumbdoctor skill path` prints and upload it.
@@ -171,9 +189,11 @@ export shapes with synthetic data, not captured from live instances.
 - 🔒 **Redaction by default.** Sensitive keys (`password`, `accessToken`, `cookie`, …) and
   secret-shaped values (bearer tokens, JWTs, key prefixes, URL credentials) show as `[REDACTED]`.
   Exports, CLI output and the AI hook only ever see redacted data.
-- 📄 **Reports.** Export the session as **JSON, Markdown or HTML** (HTML is fully escaped and
-  loads nothing).
-- ⌨️ **Keyboard-first.** `Ctrl+K` command palette to jump between pages, toggle the theme or export.
+- 📄 **Reports.** Export the session as **JSON, Markdown, HTML or JUnit XML** (HTML is fully
+  escaped and loads nothing; JUnit has one test case per finding). In CI, use the
+  [GitHub Action](docs/GITHUB_ACTION.md).
+- ⌨️ **Keyboard-first.** `Ctrl+K` command palette to jump between pages, toggle the theme or export;
+  `?` opens guided tours of each screen (`plumbdoctor guide` in the terminal).
 - 🎨 **Dark and light themes**, synced live with PlumbCenter's `settings.json`.
 - 🤖 **Optional AI second opinion** through your own provider. Off by default, and it asks
   before every request, showing the destination and the exact payload.
@@ -263,8 +283,12 @@ plumbdoctor-gui demo/fixture.json
   findings, compare the failed step's inputs side by side, and review ranked candidate mappings
   with the reason for each. **Ask AI** is optional and asks before it sends anything.
 - **Repair.** Simulate the selected mapping on a copy of the failed run, check it against other
-  recorded runs, and export JSON, Markdown or HTML reports.
+  recorded runs, and export JSON, Markdown, HTML or JUnit reports.
+- **Guide.** `?` (or F1) opens guided tours of the Trace, Evidence and Repair screens.
 - **Command palette.** `Ctrl+K` jumps between pages, toggles the theme, or exports a report.
+- **Update check.** At most once a day the app asks GitHub Releases whether a newer version
+  exists and shows a link; nothing is downloaded. Turn it off with `PLUMBDOCTOR_NO_UPDATE_CHECK=1`
+  or from the command palette ([Privacy](docs/PRIVACY.md)).
 - **PlumbCenter sync.** The window reloads `providers.json` when it changes and follows
   `settings.json` when the shared theme is `dark`, `light` or `system`.
 
@@ -277,9 +301,10 @@ plumbdoctor demo     [--out PATH]
 plumbdoctor examples
 plumbdoctor import   TRACE [--out PATH]
 plumbdoctor timeline TRACE
-plumbdoctor diagnose TRACE [--baseline PATH [--baseline-run N]] [--format text|json]
+plumbdoctor diagnose TRACE [--baseline PATH [--baseline-run N]] [--format text|json|markdown|html|junit] [--out PATH]
 plumbdoctor verify   TRACE --map SOURCE=TARGET [--map ...] [--baseline PATH] [--regression PATH ...]
-plumbdoctor report   TRACE --out PATH [--baseline PATH] [--map ...] [--regression PATH ...]
+plumbdoctor report   TRACE --out PATH [--format json|markdown|html|junit] [--baseline PATH] [--map ...] [--regression PATH ...]
+plumbdoctor guide    [start|trace|evidence|repair]
 plumbdoctor mcp      [setup [--client CLIENT] [--print]]
 plumbdoctor skill    install | path
 plumbdoctor --help | --version
@@ -289,13 +314,16 @@ plumbdoctor --help | --version
 - `examples` lists the bundled sample traces with their format and a command to try on each.
 - `import` converts a supported export to the step format and prints it redacted (`--out` writes it).
 - `timeline` lists the steps in execution order with status and duration.
-- `diagnose` prints the failure report, or JSON with `--format json`. Exit `1` when broken.
+- `diagnose` prints the failure report, or JSON, Markdown, HTML or JUnit with `--format`
+  (`--out` writes it to a file). Exit `1` when broken.
   `--baseline-run N` picks the good run in a baseline file that holds several.
 - `verify` simulates `--map SOURCE=TARGET` pairs on the failed run and on `--regression` runs.
   Exit `1` when rejected, or when it is not verified: some regression runs could not be
   checked, or the failed run has no missing input for a mapping to fill.
-- `report` writes a `.json`, `.md` or `.html` report (the extension picks the format).
-  `--regression` needs `--map`.
+- `report` writes a `.json`, `.md`, `.html` or `.xml` (JUnit) report; the extension picks the
+  format unless `--format` is given. `--regression` needs `--map`. See
+  [Reports and CI](docs/REPORTS_AND_CI.md).
+- `guide` prints the step-by-step tours that `?` opens in the desktop app.
 - `mcp` runs the MCP server on stdio; `mcp setup` connects a client and `skill` installs the
   Claude skill (see [Use it from Claude, Cursor, VS Code or your terminal agent](#use-it-from-claude-cursor-vs-code-or-your-terminal-agent)).
 - `--run N` picks a run in a file that holds several (default: the first). An empty run is an error only when it is the one you pick.
@@ -413,28 +441,12 @@ The AI hook is **off until you configure it**, and even then nothing is sent unt
 can contain values from your data (a database error often quotes the value): secrets are masked,
 personal data is not, so read the payload before you send it. If the AI hook is not usable, the
 app says what to fix. The answer is shown as an unverified, inferred suggestion. The CLI never
-calls a provider. PlumbDoctor is not on PyPI yet, so install the keyring extra from GitHub:
-`pip install "plumbdoctor[gui,ai] @ git+https://github.com/plumbnote/plumbdoctor"`.
+calls a provider. Install the keyring extra with `pip install "plumbdoctor[gui,ai]"`.
 
 ## FAQ
 
-**Does PlumbDoctor upload my traces?** No. Everything runs locally. The only network call is the
-optional AI hook, which you configure yourself, which asks before every request, and which only
-receives the redacted diagnosis (which includes the recorded error text).
-
-**Which automation tools does it support?** n8n executions, Airflow task-instance lists (states
-only) and OpenAI-style tool-call transcripts are read directly. Anything else needs converting to
-the small step format above. See [What it reads](#what-it-reads-importers-120).
-
-**Does "Repair verified" mean my workflow is fixed?** No. It means the mapping fills the missing
-input in the recorded runs you gave it. You still make the change in your tool and run it.
-
-**Can I use it in CI?** Yes. `plumbdoctor diagnose` exits `1` on a broken run, `2` on an empty
-trace (see [Exit codes](#exit-codes)), and
-`--format json` gives a machine-readable report.
-
-**Why a desktop app instead of a web UI?** Traces often hold customer data. A native app with no
-server and no web view keeps that data on your machine.
+Moved to [Troubleshooting](docs/TROUBLESHOOTING.md#faq), with the common error messages and
+what to do about each. Getting help: [SUPPORT.md](SUPPORT.md). Plans: [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 

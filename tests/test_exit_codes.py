@@ -74,7 +74,7 @@ def test_debug_flag_is_not_a_command_argument():
 
 
 def test_3_write_failure_not_caused_by_the_path(monkeypatch, tmp_path, capsys):
-    def full(_payload, _path):
+    def full(_payload, _path, _fmt=None):
         raise OSError(errno.ENOSPC, "No space left on device")
     monkeypatch.setattr(cli, "write_report", full)
     assert main(["report", FIXTURE, "--out", str(tmp_path / "r.html")]) == 3

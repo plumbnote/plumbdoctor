@@ -57,7 +57,7 @@ def test_cli_error_messages(tmp_path, capsys):
     assert main(["diagnose", str(tmp_path)]) == 2
     assert "is a folder" in capsys.readouterr().err
     assert main(["report", "demo/fixture.json", "--out", str(tmp_path / "r.pdf")]) == 2
-    assert ".json, .md or .html" in capsys.readouterr().err
+    assert ".json, .md, .html or .xml" in capsys.readouterr().err
     assert not (tmp_path / "r.pdf").exists()
     assert main(["diagnose", "demo/fixture.json", "--run", "1", "--run", "2"]) == 2
     assert "given more than once" in capsys.readouterr().err
