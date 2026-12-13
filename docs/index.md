@@ -24,5 +24,4 @@ plumbdoctor demo
 In the desktop app, press **?** for guided tours; `plumbdoctor guide` prints the same steps.
 
 These pages follow the `main` branch. JUnit reports, `diagnose --out`, `plumbdoctor guide`, the
-desktop update check and the MCP resources, prompts and `get_reference` tool arrive in the first
-release after 1.2.0.
+desktop update check and the MCP resources, prompts and `get_reference` tool arrive in 1.3.0.

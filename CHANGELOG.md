@@ -1,6 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## 1.3.0 - 2026-12-13
+
+In short:
+
+- PlumbCheck feature parity: docs guides, a docs website, runnable examples, `plumbdoctor guide` and the in-app `?` walkthrough, MCP resources and prompts, a Claude Code plugin, an MCP Registry listing, a GitHub Action, JUnit reports and a desktop update check.
+- The desktop app is redesigned on the shared Plumbnote design system: emerald accent, Dark / Light / System theme, and about 0.9 s faster to open.
+- Shared settings and AI keys now go through `plumbnote-common`.
+- The Windows installer adds a Start Menu shortcut on every install method.
 
 Added
 - Reports in **JUnit XML** (one test case per diagnosis finding, typed CONFIRMED or INFERRED; plus one for the repair in `report`). `diagnose` takes `--format text|json|markdown|html|junit` and `--out PATH`; `report` takes `--format` and maps `.xml` to JUnit. The desktop app exports JUnit too.
@@ -16,10 +23,15 @@ Changed
 - The README FAQ moved to `docs/TROUBLESHOOTING.md`.
 - The desktop app is redesigned on the shared Plumbnote design system (`plumbnote-common` 0.2, now part of the `[gui]` extra): bundled Inter and JetBrains Mono, Lucide icons, page titles, empty states, inline error banners instead of message boxes, badges, and a Dark / Light / System theme switch. Its accent is now emerald, the colour of its PlumbCenter tile. See `docs/UI_UX_AUDIT.md`.
 - The desktop app opens faster: the theme is applied before the window is built, and the stylesheet names one bundled font instead of a fallback list. See `docs/PERFORMANCE_AUDIT.md`.
+- The shared Plumbnote home (`PLUMBNOTE_HOME`), `providers.json`, `settings.json` and AI-key reading (OS keyring service `plumbnote`, Windows DPAPI file `secrets/<id>.bin`) now come from `plumbnote-common` 0.2.1, a new dependency of the base install (pure Python, no dependencies of its own). Keys PlumbCenter saved under its pre-1.2.0 names (`provider.<id>`, `<id>.dpapi`) are read too, never written. AI replies are redacted with the shared `redact()`.
+- The installers install the `v1.3.0` release by default.
 
-## [1.2.0] - Unreleased
+Fixed
+- `install.ps1` adds the per-user **PlumbDoctor** Start Menu shortcut on pipx and uv installs too, not only the private venv, so Windows search finds the app. The shortcut uses the app icon, now packaged as `plumbdoctor/assets/plumbdoctor.ico`. `-NoShortcut` still skips it.
 
-Not tagged or published yet; the latest release is v1.1.0. In short:
+## [1.2.0] - 2026-12-13
+
+In short:
 
 - Use PlumbDoctor from Claude, Cursor, VS Code and terminal agents: `plumbdoctor mcp` (local MCP server) and a bundled Claude skill.
 - Imports n8n executions, Airflow task lists and tool-call transcripts; findings are labelled CONFIRMED or INFERRED.
