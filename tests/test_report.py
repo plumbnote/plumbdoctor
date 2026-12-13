@@ -60,7 +60,7 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Missing input: email", text)
         self.assertIn("contact\\_email -> email", text)
         self.assertIn("Result: Pass", text)
-        self.assertIn("Regression 0: pass", text)
+        self.assertIn("Regression 1: passed", text)
         self.assertTrue(text.endswith("\n"))
         self.assertFalse(text.endswith("\n\n"))
 
@@ -70,7 +70,7 @@ class ReportTests(unittest.TestCase):
         payload["verify"] = verify(TRACE, [("contact_email", "email")], [still_broken])
         text = render_report(payload, "markdown")
         self.assertIn("Result: Fail", text)
-        self.assertIn("Regression 0: fail", text)
+        self.assertIn("Regression 1: failed", text)
 
     def test_mapping_pairs_are_accepted(self):
         text = render_report({"mapping": [("a", "b")]}, "markdown")
@@ -110,7 +110,7 @@ class ReportTests(unittest.TestCase):
 
     def test_write_selects_format_by_extension(self):
         cases = (("r.md", b"#"), ("r.MARKDOWN", b"#"),
-                 ("r.json", b"{"), ("r.txt", b"{"),
+                 ("r.json", b"{"), ("r.JSON", b"{"),
                  ("r.html", b"<!DOCTYPE html>"), ("r.HTM", b"<!DOCTYPE html>"))
         with tempfile.TemporaryDirectory() as tmp:
             for name, start in cases:
@@ -121,6 +121,10 @@ class ReportTests(unittest.TestCase):
                 self.assertTrue(raw.startswith(start), name)
                 self.assertTrue(raw.endswith(b"\n"))
                 self.assertNotIn(b"\r", raw)
+            # Any other extension is refused, not silently written as JSON.
+            with self.assertRaises(ValueError):
+                write_report(_payload(), os.path.join(tmp, "r.pdf"))
+            self.assertFalse(os.path.exists(os.path.join(tmp, "r.pdf")))
 
 
 if __name__ == "__main__":

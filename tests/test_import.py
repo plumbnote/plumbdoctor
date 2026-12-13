@@ -13,7 +13,6 @@ from plumbdoctor.trace import (
     load_trace,
     dump_trace,
     redact_trace,
-    _normalize_envelope,
 )
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

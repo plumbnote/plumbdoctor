@@ -17,7 +17,15 @@ import re
 from datetime import datetime, timezone
 
 _MAX_ERROR_CHARS = 500
-_JSON_REF = re.compile(r"""\$json(?:\.([A-Za-z_]\w*)|\[\s*["']([^"']+)["']\s*\])""")
+# $json.x, $json["x"], and the same on $input.item / $input.first() / $input.last():
+# all read the node's own input. $('Other node')... reads another node's output,
+# which is not this node's input, so it is not checked.
+_JSON_REF = re.compile(
+    r"""(?:\$json|\$input\.(?:item|first\(\)|last\(\))\.json)"""
+    r"""(?:\.([A-Za-z_]\w*)|\[\s*["']([^"']+)["']\s*\])"""
+)
+# A tool result in plain text that reports a failure ("Error: upstream 500").
+_TEXT_ERROR = re.compile(r"\s*(?:Error|Exception|Traceback)\b")
 
 FORMAT_LABELS = {
     "n8n": "n8n execution",
@@ -199,8 +207,19 @@ def _from_airflow(data):
     return envelope
 
 
-def _tool_error(content):
-    """Error text when a tool result is a JSON object with a truthy "error"."""
+def _tool_error(content, message=None):
+    """Error text when a tool result is a JSON object with a truthy "error",
+    is marked is_error, or is plain text that starts with Error/Exception."""
+    if isinstance(content, list):
+        # Content blocks ([{"type": "text", "text": ...}]): their text, not a Python repr.
+        content = "\n".join(
+            str(block.get("text")) for block in content
+            if isinstance(block, dict) and block.get("text") is not None
+        )
+    if isinstance(message, dict) and message.get("is_error") is True:
+        return _error_text(content or "tool result marked is_error")
+    if isinstance(content, str) and _TEXT_ERROR.match(content):
+        return _error_text(content.strip())
     try:
         parsed = json.loads(content)
     except (TypeError, ValueError):
@@ -220,7 +239,7 @@ def _from_chat(data):
             required[function.get("name")] = (
                 schema.get("required") or [] if isinstance(schema, dict) else []
             )
-    results = {m.get("tool_call_id"): m.get("content") for m in messages if m.get("role") == "tool"}
+    results = {m.get("tool_call_id"): m for m in messages if m.get("role") == "tool"}
 
     steps = []
     for message in messages:
@@ -239,7 +258,8 @@ def _from_chat(data):
             if not isinstance(step["inputs"], dict):
                 step.update(inputs={}, status="failed",
                             error="tool call arguments are not a JSON object")
-            error = _tool_error(results.get(call.get("id")))
+            result = results.get(call.get("id")) or {}
+            error = _tool_error(result.get("content"), result)
             if error:
                 step.update(status="failed", error=error)
             steps.append(step)

@@ -21,10 +21,12 @@ datas = [
     (os.path.join(ROOT, "plumbdoctor", "examples"), os.path.join("plumbdoctor", "examples")),
 ]
 
-# keyring is optional. When present, ship its backends so the AI hook can read keys.
-if find_spec("keyring") is not None:
-    hidden += collect_submodules("keyring.backends")
-    datas += copy_metadata("keyring")
+# The release app must read keys from the OS keyring (the README's documented
+# key store), so a build without keyring is refused instead of shipped.
+if find_spec("keyring") is None:
+    raise SystemExit('keyring is not installed: pip install -e ".[gui,dev,ai]" before building.')
+hidden += collect_submodules("keyring.backends")
+datas += copy_metadata("keyring")
 
 # Essentials only: keep Addons modules out even if they are installed locally.
 EXCLUDES = [

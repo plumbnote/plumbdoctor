@@ -160,7 +160,7 @@ def test_list_of_runs_and_api_list_wrapper_load_as_many_runs(tmp_path):
     path = tmp_path / "list.json"
     path.write_text(json.dumps({"data": [execution, execution], "nextCursor": None}), encoding="utf-8")
     assert len(load_document(path)) == 2
-    path.write_text(json.dumps([{"steps": []}, [{"name": "s"}]]), encoding="utf-8")
+    path.write_text(json.dumps([{"steps": [{"name": "t"}]}, [{"name": "s"}]]), encoding="utf-8")
     assert len(load_document(path)) == 2
 
 
@@ -170,7 +170,7 @@ def test_demo_command_runs_the_whole_journey(tmp_path, capsys):
     text = capsys.readouterr().out
     for expected in ("Recognized as: n8n execution", "[CONFIRMED]", "[INFERRED]",
                      "Map contact_email -> email", "Repair verified (simulated)",
-                     "Regression 0 passed: fixed by the mapping", "No workflow was re-run"):
+                     "Regression 1 passed: fixed by the mapping", "No workflow was re-run"):
         assert expected in text
     report = out.read_text(encoding="utf-8")
     assert "CONFIRMED: Step 4" in report and "Result: Pass (simulation)" in report
@@ -182,7 +182,7 @@ def test_report_command_writes_markdown(tmp_path, capsys):
                  "--regression", str(N8N_REGRESSIONS), "--out", str(out)])
     assert code == 0
     text = out.read_text(encoding="utf-8")
-    assert "- INFERRED:" in text and "- Regression 0: pass (fixed by the mapping)" in text
+    assert "- INFERRED:" in text and "- Regression 1: passed (fixed by the mapping)" in text
 
 
 def test_run_option_selects_a_run(capsys):

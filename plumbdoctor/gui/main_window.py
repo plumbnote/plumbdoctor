@@ -184,6 +184,12 @@ class MainWindow(QMainWindow):
         diagnosis: dict,
         trace_path: str,
     ) -> None:
+        if self._trace_path and trace_path != self._trace_path:
+            # A baseline or regression runs chosen for another file (the
+            # example, say) say nothing about this one.
+            self.evidence_page.clear_baseline()
+            self.repair_page.clear_regressions()
+            self._baseline_path = ""
         self._raw_envelope = raw_envelope
         self._redacted_envelope = redacted_envelope
         self._trace_path = trace_path
@@ -261,8 +267,9 @@ class MainWindow(QMainWindow):
         from plumbdoctor.cli import EXAMPLES
 
         examples = Path(EXAMPLES)
-        self.evidence_page.load_baseline(str(examples / "n8n-crm-sync-ok.json"))
+        # The trace first: opening it clears a baseline chosen for another file.
         self.load_file(str(examples / "n8n-crm-sync-failed.json"))
+        self.evidence_page.load_baseline(str(examples / "n8n-crm-sync-ok.json"))
         self.repair_page.load_regressions_file(
             str(examples / "n8n-crm-sync-regressions.json")
         )
@@ -293,6 +300,13 @@ class MainWindow(QMainWindow):
                 "Evidence",
                 "",
                 self.evidence_page._open_baseline_dialog,
+            ),
+            CommandEntry(
+                "repair.regressions",
+                "Choose regression runs",
+                "Repair",
+                "",
+                self.repair_page.choose_regressions,
             ),
             CommandEntry(
                 "report.json",

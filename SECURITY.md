@@ -35,7 +35,7 @@ HTML reports escape every value and carry a Content-Security-Policy of `default-
 
 ## AI hook
 
-Off unless you enable a provider in `providers.json` and store its key in the OS keyring. Before every request the app shows the destination URL and the exact payload and sends only if you confirm. The payload is the redacted diagnosis: step names, field names and recorded error text, never field values. Requests go over HTTPS only (plain HTTP only to a local Ollama), never follow redirects, and error messages never contain the key. The CLI never calls a provider.
+Off unless you enable a provider in `providers.json` and store its key in the OS keyring. Before every request the app shows the destination URL and the exact payload and sends only if you confirm. The payload is the redacted diagnosis: step names, field names and the recorded error text. Error text can contain values from your data (for example `Key (email)=(ada@example.com) already exists`): secrets are masked, personal data is not, so read the payload in the dialog before you send it. Requests go over HTTPS only (plain HTTP only to a local Ollama, which needs no key), go only to the destination you confirmed, never follow redirects, and error messages never contain the key. The CLI never calls a provider.
 
 ## Desktop surface
 

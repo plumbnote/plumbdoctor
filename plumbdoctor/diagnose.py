@@ -41,6 +41,13 @@ def _baseline_step(baseline_steps, name, index):
     return next((s for s in baseline_steps if name and s.get("name") == name), None)
 
 
+def _is_evidence(value):
+    """A baseline value specific enough to identify a field: a non-empty string or a number."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, (int, float)) or (isinstance(value, str) and value != "")
+
+
 def _rank_candidates(missing_field, inputs, aliases, baseline_step):
     """Rank candidate source keys for the missing field."""
     candidates = {}  # source -> (score, reason)
@@ -54,9 +61,11 @@ def _rank_candidates(missing_field, inputs, aliases, baseline_step):
         offer(alias_source, 100, "alias")
 
     baseline_inputs = baseline_step.get("inputs", {}) if baseline_step else None
-    if baseline_inputs is not None and missing_field in baseline_inputs:
+    if baseline_inputs is not None and _is_evidence(baseline_inputs.get(missing_field)):
+        expected = baseline_inputs[missing_field]
         for source_key, source_value in inputs.items():
-            if source_value == baseline_inputs[missing_field]:
+            # Same type and value: None == None or True == 1 is no evidence.
+            if type(source_value) is type(expected) and source_value == expected:
                 offer(source_key, 80, "baseline_value")
 
     for source_key in inputs:
@@ -94,7 +103,13 @@ def _findings(steps, broken, field, missing, error_index, baseline_step, candida
                          f"receive. Fields it received: {observed}.")
         others = [name for name in missing if name != field]
         if others:
-            add("confirmed", f"The same step is also missing: {', '.join(others)}.")
+            # For an inferred contract only the absence is a fact, not the need.
+            add("inferred" if inferred else "confirmed",
+                f"The same step is also missing: {', '.join(others)}.")
+        if inferred and baseline_step is None:
+            add("inferred", f"This tool does not declare required inputs: \"{field}\" is read "
+                            "by an expression, so it may be optional. Give a successful run as "
+                            "the baseline to tell.")
         if baseline_step is not None and field in baseline_step.get("inputs", {}):
             add("confirmed", f"The baseline run did receive \"{field}\" at this step.")
     if error_index is not None:
@@ -105,7 +120,7 @@ def _findings(steps, broken, field, missing, error_index, baseline_step, candida
         add("inferred", f"The error at {where} is probably caused by the missing "
                         f"\"{field}\": it is the earliest input problem in the run.")
     if field is None and error_index is not None:
-        add("inferred", "No earlier step is missing an input, so the trace does not "
+        add("inferred", "No checked input is missing, so the trace does not "
                         "show why this step failed. Check the tool's own log for it.")
     for cand in candidates[:1]:
         add("inferred", f"\"{cand['source']}\" probably should feed \"{field}\": "
@@ -126,8 +141,9 @@ def diagnose(failed_envelope, baseline_envelope=None, count_status=True):
 
     For a trace whose required inputs were inferred from expressions
     ("contract": "inferred"), a missing input only counts when the run has a
-    recorded failure at or after that step and the baseline, if given, did
-    receive the field. Otherwise an optional reference would look like a break.
+    recorded failure at or after that step (or, when count_status is False,
+    a baseline is given) and the baseline, if given, did receive the field.
+    Otherwise an optional reference would look like a break.
 
     When the broken step misses several inputs, missing_field is the one with
     the strongest candidate (ties: the first required), and missing_fields
@@ -144,8 +160,13 @@ def diagnose(failed_envelope, baseline_envelope=None, count_status=True):
         (i for i, step in enumerate(steps) if step.get("status") == "failed"), None
     )
     # Steps whose inputs are worth checking.
-    if inferred:
-        check_until = -1 if error_index is None else error_index
+    if inferred and error_index is not None:
+        check_until = error_index
+    elif inferred:
+        # No recorded failure: without a good run to compare with, a field an
+        # expression reads may be optional, so nothing is checked. When
+        # simulating against a baseline, every step is compared with it.
+        check_until = len(steps) - 1 if not count_status and baseline_steps is not None else -1
     elif count_status and error_index is not None:
         check_until = error_index
     else:
@@ -236,9 +257,18 @@ def format_diagnosis(diagnosis):
     return "\n".join(lines) + "\n"
 
 
-def diagnosis_to_dict(diagnosis):
-    """Convert a Diagnosis to a JSON-serializable dict."""
-    return dict(diagnosis)
+def format_duration(ms):
+    """412 ms, 12.3 s, 4 min 5 s, 1 h 2 min: never scientific notation."""
+    if ms < 1000:
+        return f"{ms:g} ms"
+    seconds = ms / 1000
+    if seconds < 60:
+        return f"{seconds:.1f} s"
+    minutes, seconds = divmod(round(seconds), 60)
+    if minutes < 60:
+        return f"{minutes} min {seconds} s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} h {minutes} min"
 
 
 def format_timeline(envelope, diagnosis=None):
@@ -248,7 +278,7 @@ def format_timeline(envelope, diagnosis=None):
     for index, step in enumerate(envelope["steps"]):
         status = step.get("status") or "-"
         duration = step.get("duration_ms")
-        took = f"{duration:g} ms" if duration is not None else "-"
+        took = format_duration(duration) if duration is not None else "-"
         note = ""
         if not diagnosis.get("ok", True) and index == diagnosis.get("step_index"):
             field = diagnosis.get("missing_field")

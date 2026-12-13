@@ -93,8 +93,18 @@ class PackagingScriptTests(unittest.TestCase):
             'diagnose "demo/fixture.json"',
             "$LASTEXITCODE -ne 1",
             "dist/plumbdoctor/plumbdoctor-gui.exe",
+            '"keyring"',
         ):
             self.assertIn(text, script)
+
+    def test_release_bundles_keyring_and_limits_write_access(self):
+        self.assertIn('raise SystemExit("keyring is not installed', _read("plumbdoctor.spec")
+                      .replace("'", '"'))
+        with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
+            workflow = f.read()
+        self.assertIn('pip install -e ".[gui,dev,ai]"', workflow)
+        self.assertEqual(workflow.count("contents: write"), 1)  # the publish job only
+        self.assertIn("does not match version", workflow)
 
 
 if __name__ == "__main__":

@@ -114,7 +114,8 @@ def test_replay_failing_regression_sets_badge_fail(main_window, qt_app, tmp_path
     reg_path = tmp_path / "failing_regression.json"
     reg_path.write_text(json.dumps(failing_regression), encoding="utf-8")
 
-    main_window.repair_page.replay_with_file(str(reg_path))
+    main_window.repair_page.load_regressions_file(str(reg_path))
+    main_window.repair_page.replay()
     qt_app.processEvents()
 
     badge = main_window.repair_page.findChild(QLabel, "repair-badge")
@@ -143,7 +144,8 @@ def test_export_json_and_markdown_reports(main_window, qt_app, tmp_path):
     reg_path.write_text(json.dumps(healthy_regression), encoding="utf-8")
 
     main_window.repair_page.apply_selected_mapping()
-    main_window.repair_page.replay_with_file(str(reg_path))
+    main_window.repair_page.load_regressions_file(str(reg_path))
+    main_window.repair_page.replay()
     qt_app.processEvents()
 
     json_out = tmp_path / "report.json"
@@ -219,7 +221,8 @@ def test_changing_mapping_clears_stale_verify_result(
     reg_path = tmp_path / "reg_stale.json"
     reg_path.write_text(json.dumps(healthy_regression), encoding="utf-8")
 
-    main_window.repair_page.replay_with_file(str(reg_path))
+    main_window.repair_page.load_regressions_file(str(reg_path))
+    main_window.repair_page.replay()
     qt_app.processEvents()
 
     badge = main_window.repair_page.findChild(QLabel, "repair-badge")
@@ -310,3 +313,26 @@ def test_html_in_a_trace_is_shown_as_text(main_window, qt_app, tmp_path):
     with_markup = [label for label in labels if "<" in label.text()]
     assert with_markup
     assert all(label.textFormat() == Qt.TextFormat.PlainText for label in with_markup)
+
+
+def test_simulate_scrolls_the_preview_to_the_mapped_field(main_window, qt_app):
+    """The repaired step sits far down a long trace; the preview must show it, not line 1."""
+    main_window.resize(1280, 800)
+    main_window.load_example()
+    qt_app.processEvents()
+    main_window.repair_page.findChild(QPushButton, "apply-mapping").click()
+    qt_app.processEvents()
+
+    preview = main_window.repair_page._preview
+    assert preview.firstVisibleBlock().blockNumber() > 0
+    assert preview.textCursor().block().text().strip().startswith('"email": ')
+
+
+def test_sidebar_label_has_no_box_behind_it(main_window, qt_app):
+    label = main_window.findChild(QLabel, "provider-status")
+    sidebar = label.parentWidget()
+    qt_app.processEvents()
+    image = sidebar.grab().toImage()
+    inside = image.pixelColor(label.geometry().center().x(), label.geometry().top() + 1)
+    outside = image.pixelColor(label.geometry().center().x(), label.geometry().top() - 6)
+    assert inside == outside

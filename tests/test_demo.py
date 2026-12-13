@@ -1,4 +1,4 @@
-"""Tests that demo/run.py produces expected output and files are unchanged."""
+"""demo/run.py runs the real engine; the fixture diagnoses as broken."""
 
 import os
 import subprocess
@@ -6,42 +6,29 @@ import sys
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEMO_DIR = os.path.join(REPO_ROOT, "demo")
-RUN_PY = os.path.join(DEMO_DIR, "run.py")
-FIXTURE_JSON = os.path.join(DEMO_DIR, "fixture.json")
+RUN_PY = os.path.join(REPO_ROOT, "demo", "run.py")
+FIXTURE_JSON = os.path.join(REPO_ROOT, "demo", "fixture.json")
 
 
 class DemoTest(unittest.TestCase):
-    def test_run_py_exit_0(self):
-        result = subprocess.run(
-            [sys.executable, RUN_PY],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0)
+    def test_run_py_runs_the_real_demo(self):
+        result = subprocess.run([sys.executable, RUN_PY], cwd=REPO_ROOT,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for expected in ("Recognized as: n8n execution", "[CONFIRMED]",
+                         "Repair verified (simulated)", "Regression 1 passed"):
+            self.assertIn(expected, result.stdout)
 
-    def test_run_py_exact_stdout(self):
-        result = subprocess.run(
-            [sys.executable, RUN_PY],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-        )
-        expected = (
-            "Inspect Load record\n"
-            "Inspect Sync customer\n"
-            "Missing input: email\n"
-            "Observed keys: contact_email\n"
-            "Candidate mapping: contact_email -> email\n"
-        )
-        self.assertEqual(result.stdout, expected)
+    def test_fixture_is_broken(self):
+        result = subprocess.run([sys.executable, "-m", "plumbdoctor", "diagnose", FIXTURE_JSON],
+                                cwd=REPO_ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Missing input: email", result.stdout)
 
     def test_demo_files_exist(self):
-        self.assertTrue(os.path.isfile(RUN_PY))
-        self.assertTrue(os.path.isfile(FIXTURE_JSON))
-        self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "assets", "logo.png")))
-        self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "assets", "preview.gif")))
+        for path in (RUN_PY, FIXTURE_JSON, os.path.join(REPO_ROOT, "assets", "logo.png"),
+                     os.path.join(REPO_ROOT, "assets", "preview.gif")):
+            self.assertTrue(os.path.isfile(path), path)
 
 
 if __name__ == "__main__":
